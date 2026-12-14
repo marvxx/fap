@@ -30,6 +30,7 @@ const ECU = {
     { id: 'fan',    g: 'oth', cmd: '21CD', s: 16, e: 18, f: 1,    o: 0,   unit: '%',    label: 'Ventilátor chladiča' },
     { id: 'ac',     g: 'oth', cmd: '21CD', s: 24, e: 28, f: 0.1,  o: 0,   unit: 'bar',  label: 'Tlak klimatizácie' },
     { id: 'oil',    g: 'oth', cmd: '21CD', s: 28, e: 30, f: 1,    o: 0,   unit: '',     label: 'Olej (stav, surová hodnota)' },
+    { id: 'deposit',g: 'oth', cmd: '21CB', s: 48, e: 52, f: 1,    o: 0,   unit: 'g',    label: 'Kandidát: usadeniny vo FAP (z inej PSA jednotky)' },
     { id: 'pedals', g: 'oth', cmd: '21CC', s: 13, e: 14, f: 1,    o: 0,   unit: '',     label: 'Spojka/brzda (bity)' },
   ],
 };
