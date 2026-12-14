@@ -121,3 +121,42 @@ function normalizeResponse(text) {
   const ll = (payload.length / 2 & 255).toString(16).toUpperCase().padStart(2, '0');
   return { ok: true, payload, resp: ll + payload, negative: payload.startsWith('7F') };
 }
+
+// Testy akčných členov DCM35v2 (plná verzia FAP 1.62, i1.p[30]); všetky: motor stojí, kľúč ON.
+// KWP 30 xx 00 = štart, 30 xx 01 = stav, 30 xx 11 = stop; kladná odpoveď 70 xx.
+const ACTUATOR_TESTS = [
+  { id: '58', label: 'Ventilátor chladiča – nízke otáčky', hint: 'Ventilátor by sa mal roztočiť.' },
+  { id: '57', label: 'Ventilátor chladiča – vysoké otáčky', hint: 'Ventilátor by sa mal roztočiť naplno.' },
+  { id: '11', label: 'Vstrekovač 1', hint: 'Počúvaj cvakanie vstrekovača.' },
+  { id: '14', label: 'Vstrekovač 2', hint: 'Počúvaj cvakanie vstrekovača.' },
+  { id: '12', label: 'Vstrekovač 3', hint: 'Počúvaj cvakanie vstrekovača.' },
+  { id: '13', label: 'Vstrekovač 4', hint: 'Počúvaj cvakanie vstrekovača.' },
+  { id: '60', label: 'Regulátor prietoku paliva (VT čerpadlo)', hint: 'Prilož prsty na diel, mal by vibrovať.' },
+  { id: '21', label: 'Ohrev lambda sondy', hint: 'Počúvaj cvaknutie relé.' },
+  { id: '19', label: 'Relé napájania motora', hint: 'Počúvaj cvaknutie relé.' },
+  { id: '28', label: 'Žeraviace sviečky', hint: 'Počúvaj cvaknutie relé žeravenia.' },
+];
+// Význam bajtu resp[8:10] po skončení testu (tabuľka "m" z FAP 1.62)
+const ACTUATOR_STATUS = ['OK', 'Skrat na +', 'Skrat na kostru', 'Prerušený obvod', 'Občasný skrat',
+  'Člen zablokovaný', 'Člen znečistený', 'Test zastavený', 'Chyba snímača nasávaného vzduchu',
+  'Odpojená hadica pri prietokomere', 'Všeobecná chyba', 'Všeobecná chyba', 'Všeobecná chyba',
+  'Všeobecná chyba', 'Všeobecná chyba', 'Všeobecná chyba', 'Člen sa pohol, ale nevznikol tlak vzduchu'];
+
+// Spustí test ako FAP 1.62: štart, potom poll stavu (resp[6:8]: 01 = beží, 11 = zastavený, iné = skončil).
+// send(cmd) -> Promise<{ok, resp}> (napr. c => normalizeResponse(await cmd(c, 2000)));
+// shouldStop() -> true pošle stop 30xx11. onTick(stav) sa volá pri každom polle.
+async function runActuatorTest(t, send, { shouldStop = () => false, onTick = () => {}, pollMs = 500 } = {}) {
+  const ok = r => r && r.ok && r.resp.substring(2, 6) === '70' + t.id;
+  if (!ok(await send('30' + t.id + '00'))) return { result: 'error', text: 'ECU test neprijala' };
+  for (;;) {
+    if (shouldStop()) { await send('30' + t.id + '11'); return { result: 'stopped', text: 'Zastavené' }; }
+    await new Promise(res => setTimeout(res, pollMs));
+    const r = await send('30' + t.id + '01');
+    if (!ok(r)) return { result: 'error', text: 'Chyba pri kontrole stavu' };
+    const st = r.resp.substring(6, 8);
+    onTick(st);
+    if (st === '01') continue;
+    const code = r.resp.length > 9 ? parseInt(r.resp.substring(8, 10), 16) : 0;
+    return { result: st === '11' ? 'stopped' : 'finished', code, text: ACTUATOR_STATUS[code] || ('kód ' + code) };
+  }
+}

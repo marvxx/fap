@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=16">
+<link rel="stylesheet" href="css/app.css?v=17">
 </head>
 <body>
 <header>
@@ -115,6 +115,13 @@
   <section id="tab-eng" hidden>
     <div class="card"><h3>Motor</h3><div id="list-eng" class="list"></div></div>
     <div class="card"><h3>Ostatné</h3><div id="list-oth" class="list"></div></div>
+    <div class="card">
+      <h3>Testy akčných členov</h3>
+      <p class="muted small">Riadiaca jednotka na chvíľu zapne vybraný diel a ty počúvaš alebo rukou cítiš, či funguje. <b>Len pri vypnutom motore a zapnutom kľúči.</b> Test sa dá kedykoľvek zastaviť, sám sa ukončí najneskôr po 30 s.</p>
+      <div id="actList" class="actlist"></div>
+      <p id="actOut" class="regen"></p>
+      <button id="actStop" hidden>■ Zastaviť test</button>
+    </div>
   </section>
 
   <section id="tab-exp" hidden>
@@ -147,9 +154,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=16"></script>
-<script src="js/ecu.js?v=16"></script>
-<script src="js/elm.js?v=16"></script>
-<script src="js/app.js?v=16"></script>
+<script src="js/dtc.js?v=17"></script>
+<script src="js/ecu.js?v=17"></script>
+<script src="js/elm.js?v=17"></script>
+<script src="js/app.js?v=17"></script>
 </body>
 </html>

@@ -128,6 +128,11 @@ function demoBuild(cmd) {
   }
   if (cmd === '21CC') return frame('CC', 18, put => { put(at(24), hx(speed > 0 ? Math.min(6, 1 + Math.floor(speed / 25)) : 0, 1)); put(at(36), hx(141, 1)); });
   if (cmd === '21CD') return frame('CD', 14, put => { put(at(12), hx(coolant + 50, 1)); put(at(16), hx(coolant > 85 ? 40 : 0, 1)); put(at(24), hx(120, 2)); put(at(28), hx(3, 1)); });
+  { const m = cmd.match(/^30([0-9A-F]{2})(00|01|11)$/); if (m) {
+    if (m[2] === '00') { demoState.act = Date.now(); return '70' + m[1]; }
+    if (m[2] === '11') return '70' + m[1] + '11';
+    return '70' + m[1] + (Date.now() - (demoState.act || 0) < 3000 ? '01' : '0200');
+  } }
   if (cmd === '17FF00') return '57 00'.replace(' ', '');
   if (cmd === '3E00') return '7E00';
   if (cmd === '0100') return '41 00 98 3B 80 13';

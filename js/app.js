@@ -396,6 +396,41 @@ function showNoBt() {
   $('#noBt').hidden = false;
 }
 
+// ---------- testy akčných členov ----------
+const act = { running: false, stop: false };
+function actRender() {
+  $('#actList').innerHTML = ACTUATOR_TESTS.map((t, i) => `<button data-i="${i}" ${act.running ? 'disabled' : ''}>${t.label}</button>`).join('');
+  $('#actList').querySelectorAll('button').forEach(b => b.onclick = () => actRun(ACTUATOR_TESTS[+b.dataset.i]));
+  $('#actStop').hidden = !act.running;
+}
+async function actRun(t) {
+  const out = (txt, c) => { $('#actOut').textContent = txt; $('#actOut').className = 'regen ' + (c || ''); };
+  if (!state.running) { out('Najprv sa pripoj k autu.', 'warn'); return; }
+  const rpm = state.values.rpm;
+  if (rpm == null) { out('Neviem overiť, že motor stojí (chýbajú otáčky). Test nespustím.', 'warn'); return; }
+  if (rpm > 0) { out('Motor beží (' + Math.round(rpm) + ' ot/min). Vypni motor, nechaj zapnutý kľúč a skús znova.', 'warn'); return; }
+  if (!confirm(`Spustiť test: ${t.label}?\n\nMotor musí byť vypnutý, kľúč zapnutý. ${t.hint || ''}`)) return;
+  act.running = true; act.stop = false; actRender();
+  state.running = false; await elm.queue;
+  addLog('i', 'Test akčného člena: ' + t.label);
+  out('Test beží… ' + (t.hint || ''), 'warn');
+  const t0 = Date.now();
+  let res;
+  try {
+    res = await runActuatorTest(t, async c => normalizeResponse(await cmd(c, 2500)), {
+      shouldStop: () => act.stop || Date.now() - t0 > 30000,
+      onTick: () => out(`Test beží ${Math.round((Date.now() - t0) / 1000)} s… ${t.hint || ''}`, 'warn'),
+    });
+  } catch (e) { res = { result: 'error', text: e.message }; }
+  addLog('i', 'Výsledok testu: ' + res.result + ' – ' + res.text);
+  out(res.result === 'finished' ? `Hotovo: ${res.text}` : res.result === 'stopped' ? 'Test zastavený.' : `Nepodarilo sa: ${res.text}`,
+    res.result === 'finished' && res.code === 0 ? '' : res.result === 'stopped' ? '' : 'bad');
+  act.running = false; actRender();
+  state.running = true; pollLoop();
+}
+$('#actStop').onclick = () => { act.stop = true; };
+actRender();
+
 // ---------- UI ----------
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
