@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=23">
+<link rel="stylesheet" href="css/app.css?v=24">
 </head>
 <body>
 <header>
@@ -41,6 +41,7 @@
 
 <nav>
   <button data-tab="tab-fap" class="on">FAP</button>
+  <button data-tab="tab-health">Zdravie</button>
   <button data-tab="tab-eng">Motor</button>
   <button data-tab="tab-dtc">Chyby</button>
   <button data-tab="tab-exp">Prieskum</button>
@@ -132,6 +133,15 @@
     <p id="awake" class="muted small center"></p>
   </section>
 
+  <section id="tab-health" hidden>
+    <div class="card">
+      <h3>Zdravie motora <small class="muted">live</small></h3>
+      <div id="healthSum" class="hsum">čakám na dáta</div>
+      <div id="healthList"></div>
+      <p class="muted small">Hranice sú orientačné pre 2.0 HDi. Zobrazuje sa <b>skutočná / požadovaná</b> hodnota. Šedé = práve sa nehodnotí (napr. treba pridať plyn alebo zahriať motor). Jednorazový výkyv nevadí, dôležité je, či sa odchýlka drží.</p>
+    </div>
+  </section>
+
   <section id="tab-eng" hidden>
     <div class="card"><h3>Motor</h3><div id="list-eng" class="list"></div></div>
     <div class="card"><h3>Ostatné</h3><div id="list-oth" class="list"></div></div>
@@ -189,9 +199,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=23"></script>
-<script src="js/ecu.js?v=23"></script>
-<script src="js/elm.js?v=23"></script>
-<script src="js/app.js?v=23"></script>
+<script src="js/dtc.js?v=24"></script>
+<script src="js/ecu.js?v=24"></script>
+<script src="js/elm.js?v=24"></script>
+<script src="js/app.js?v=24"></script>
 </body>
 </html>

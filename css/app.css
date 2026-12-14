@@ -19,7 +19,7 @@ button.mini { padding: 2px 8px; font-size: 11px; font-weight: 500; float: right;
 .flash { margin: 8px 16px 0; padding: 10px 12px; border-radius: 10px; background: #2b2410; color: var(--warn); font-weight: 600; }
 .warnbox { margin: 8px 16px 0; padding: 10px 12px; border-radius: 10px; background: #1d2633; color: #bcd6f5; font-size: 13px; }
 nav { display: flex; gap: 4px; margin: 12px 16px 4px; background: var(--card); border-radius: 12px; padding: 4px; position: sticky; top: env(safe-area-inset-top); z-index: 5; }
-nav button { flex: 1; font-size: 14px; min-width: 0; background: none; border: 0; padding: 8px 0; color: var(--mut); border-radius: 9px; }
+nav button { flex: 1; font-size: 12.5px; padding-left: 0; padding-right: 0; min-width: 0; background: none; border: 0; padding: 8px 0; color: var(--mut); border-radius: 9px; }
 nav button.on { background: #262b33; color: var(--txt); }
 main { padding: 0 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 12px; }
@@ -97,3 +97,12 @@ button.danger { border-color: #5a2a2a; color: #ff8a8a; }
 .n-regen { margin-top: 26px; font-size: 22px; font-weight: 700; color: #6a1c1c; min-height: 28px; text-align: center; padding: 0 20px; }
 #night.alarm .n-regen { color: #c03030; }
 .nightbtn.on { border-color: #6a4a1a; color: var(--warn); }
+.hsum { font-size: 18px; font-weight: 700; margin: 4px 0 10px; color: var(--mut); }
+.hsum.ok { color: var(--ok); } .hsum.warn { color: var(--warn); } .hsum.bad { color: var(--bad); }
+.hrow { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.hrow > i { flex: 0 0 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: #3a3f47; }
+.hrow.ok > i { background: var(--ok); } .hrow.warn > i { background: var(--warn); } .hrow.bad > i { background: var(--bad); }
+.hrow > div { flex: 1; min-width: 0; }
+.hrow b { display: block; font-size: 14px; } .hrow span { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hrow small { display: block; color: var(--mut); font-size: 12px; } .hrow.warn small { color: var(--warn); } .hrow.bad small { color: var(--bad); }
+.hrow p { margin: 3px 0 0; font-size: 12px; color: #6c727c; }

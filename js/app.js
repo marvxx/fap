@@ -216,7 +216,7 @@ async function pollLoop() {
       const d = normalizeResponse(await cmd('17FF00'));
       if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
     }
-    computeValues(); guessRegen(); trackRegen(); render(); n++;
+    computeValues(); guessRegen(); trackRegen(); evalHealth(); render(); n++;
   }
 }
 
@@ -288,7 +288,7 @@ function render() {
     $('#regenTxt').className = 'regen ' + (rOn ? 'bad' : '');
   } else { $('#regenTxt').textContent = 'čakám na dáta'; $('#regenTxt').className = 'regen'; }
   const [rt] = regenText(); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
-  renderChart(); renderRegens(); renderNight();
+  renderChart(); renderRegens(); renderNight(); renderHealth();
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
@@ -540,6 +540,69 @@ function renderRegens() {
   $('#regenHist').innerHTML = head + (curRegen ? row(curRegen, true) : '') + regens.map(r => row(r)).join('') || '<p class="muted small">Zatiaľ žiadna zachytená regenerácia.</p>';
 }
 
+// ---------- zdravie motora: skutočná vs. požadovaná hodnota ----------
+// Hranice sú orientačné (bežné pre 2.0 HDi DW10C). Odchýlky sa vyhladzujú, aby jeden výkyv nespustil poplach,
+// a hodnotia sa len za podmienok, keď majú zmysel (teplý motor, ustálené otáčky…).
+const ema = {};
+const smooth = (k, x, a = 0.25) => (ema[k] = ema[k] == null ? x : ema[k] + a * (x - ema[k]));
+const lvl = (x, warn, bad) => x >= bad ? 'bad' : x >= warn ? 'warn' : 'ok';
+const HEALTH = [
+  { id: 'cool', short: 'Teplota motora', label: 'Chladiaca kvapalina', why: 'Prehriatie ničí tesnenie hlavy. Ak motor pri jazde nedosiahne ~80 °C, býva zaseknutý termostat.',
+    f: v => v.coolant == null ? null : { val: Math.round(v.coolant) + ' °C', st: v.coolant >= 108 ? 'bad' : v.coolant >= 102 ? 'warn' : (v.speed > 50 && v.coolant < 70 && state.runMin > 15) ? 'warn' : 'ok',
+      note: v.speed > 50 && v.coolant < 70 && state.runMin > 15 ? 'po 15 min jazdy stále studený – termostat?' : '' } },
+  { id: 'oilT', short: 'Teplota oleja', label: 'Teplota oleja', why: 'Nad ~125 °C olej stráca mazacie vlastnosti (turbo, ložiská).',
+    f: v => v.oilTemp == null ? null : { val: Math.round(v.oilTemp) + ' °C', st: lvl(v.oilTemp, 120, 130) } },
+  { id: 'boost', short: 'Plniaci tlak', label: 'Plniaci tlak (turbo)', why: 'Nižší ako požadovaný = netesná hadica/medzichladič, turbo, geometria. Vyšší = zaseknutá geometria – motor prejde do núdzového režimu.',
+    f: v => { if (v.boost == null || v.boostReq == null) return null;
+      const ok = v.rpm > 1500 && v.boostReq > 1300 && v.pedal > 30;
+      const d = smooth('boost', v.boost - v.boostReq);
+      return { val: `${Math.round(v.boost)} / ${Math.round(v.boostReq)} mbar`, st: ok ? lvl(Math.abs(d), 250, 450) : 'na', note: ok ? `odchýlka ${d > 0 ? '+' : ''}${Math.round(d)} mbar` : 'hodnotí sa pri plyne nad 1500 ot/min' }; } },
+  { id: 'rail', short: 'Tlak paliva', label: 'Tlak paliva (rail)', why: 'Nižší ako požadovaný = upchatý palivový filter, slabé VT čerpadlo, vracanie zo vstrekovačov. Častá príčina „servis motora“.',
+    f: v => { if (v.rail == null || v.railReq == null || !(v.rpm > 600)) return null;
+      const d = smooth('rail', (v.rail - v.railReq) / Math.max(v.railReq, 200) * 100);
+      return { val: `${Math.round(v.rail)} / ${Math.round(v.railReq)} bar`, st: lvl(Math.abs(d), 12, 25), note: `odchýlka ${d > 0 ? '+' : ''}${Math.round(d)} %` }; } },
+  { id: 'air', short: 'Prietok vzduchu', label: 'Prietok vzduchu (prietokomer)', why: 'Výrazne menej ako požadované = špinavý prietokomer, EGR otvorený, únik. Viac = netesná hadica pred prietokomerom.',
+    f: v => { if (v.air == null || v.airReq == null || !(v.rpm > 1000) || !(v.airReq > 100)) return null;
+      const d = smooth('air', (v.air - v.airReq) / v.airReq * 100);
+      return { val: `${Math.round(v.air)} / ${Math.round(v.airReq)} mg`, st: lvl(Math.abs(d), 20, 35), note: `odchýlka ${d > 0 ? '+' : ''}${Math.round(d)} %` }; } },
+  { id: 'egr', short: 'EGR ventil', label: 'EGR ventil', why: 'Na DW10 sa EGR často zanáša sadzami a zasekáva – motor stráca výkon a dymí.',
+    f: v => { if (v.egrPos == null || v.egrReq == null || !(v.rpm > 600)) return null;
+      const d = smooth('egr', Math.abs(v.egrPos - v.egrReq));
+      return { val: `${Math.round(v.egrPos)} / ${Math.round(v.egrReq)} %`, st: lvl(d, 10, 20), note: `rozdiel ${Math.round(d)} %` }; } },
+  { id: 'batt', short: 'Batéria', label: 'Napätie batérie / nabíjanie', why: 'Slabá batéria = problémy pri štarte a elektronike. Pri behu motora má alternátor nabíjať 13,3–14,8 V.',
+    f: v => { if (v.batt == null) return null; const run = v.rpm > 500;
+      const st = run ? (v.batt < 12.8 || v.batt > 15 ? 'bad' : v.batt < 13.2 || v.batt > 14.8 ? 'warn' : 'ok') : (v.batt < 11.9 ? 'bad' : v.batt < 12.3 ? 'warn' : 'ok');
+      return { val: v.batt.toFixed(1) + ' V', st, note: run ? 'motor beží – nabíjanie' : 'motor stojí – stav batérie' }; } },
+  { id: 'inj', short: 'Vstrekovače', label: 'Vstrekovače (rovnomernosť)', why: 'Na teplom voľnobehu majú mať všetky 4 podobný čas vstreku. Výrazne iný = opotrebovaný vstrekovač.',
+    f: v => { const t = [v.inj1, v.inj2, v.inj3, v.inj4]; if (t.some(x => x == null)) return null;
+      const idle = v.rpm > 600 && v.rpm < 1000 && !(v.speed > 0) && v.coolant > 75;
+      const m = t.reduce((a, b) => a + b) / 4, d = m > 0 ? smooth('inj', Math.max(...t.map(x => Math.abs(x - m))) / m * 100) : 0;
+      return { val: t.map(x => x.toFixed(2)).join(' · ') + ' ms', st: idle ? lvl(d, 12, 25) : 'na', note: idle ? `najväčšia odchýlka ${Math.round(d)} %` : 'hodnotí sa na teplom voľnobehu' }; } },
+  { id: 'dpf', short: 'Filter FAP', label: 'Filter FAP', why: 'Veľa sadzí alebo vysoký tlakový rozdiel = filter sa upcháva (krátke jazdy, zlyhávajúce regenerácie).',
+    f: v => { if (v.sootG == null && v.dp == null) return null;
+      const st = v.sootG >= 5 || v.dp >= 200 ? 'bad' : v.sootG >= 4 || v.dp >= 120 ? 'warn' : 'ok';
+      return { val: `${v.sootG == null ? '–' : v.sootG.toFixed(2)} g/l · ${v.dp == null ? '–' : Math.round(v.dp)} mbar`, st, note: 'sadze · tlakový rozdiel' }; } },
+  { id: 'add', short: 'Aditívum', label: 'Aditívum Eolys', why: 'Keď aditívum dôjde, regenerácie prestanú fungovať a filter sa upchá. Doplniť treba skôr, než sa minie.',
+    f: v => { if (v.addNow == null || !v.addCap) return null; const p = v.addNow / v.addCap * 100;
+      return { val: `${Math.round(v.addNow)} mL (${Math.round(p)} %)`, st: p < 5 ? 'bad' : p < 15 ? 'warn' : 'ok' }; } },
+  { id: 'fuelT', short: 'Teplota paliva', label: 'Teplota paliva', why: 'Vysoká teplota paliva znižuje výkon a namáha VT čerpadlo.',
+    f: v => v.fuelTemp == null ? null : { val: Math.round(v.fuelTemp) + ' °C', st: lvl(v.fuelTemp, 70, 85) } },
+];
+function evalHealth() {
+  const v = state.values;
+  if (v.rpm > 500) { if (!state.runStart) state.runStart = Date.now(); } else state.runStart = null;
+  state.runMin = state.runStart ? (Date.now() - state.runStart) / 60000 : 0;
+  for (const h of HEALTH) { const r = h.f(v); h.r = r; h.st = r ? r.st : 'na'; }
+}
+function renderHealth() {
+  const box = $('#healthList'); if (!box) return;
+  const bad = HEALTH.filter(h => h.st === 'bad').length, warn = HEALTH.filter(h => h.st === 'warn').length;
+  const any = HEALTH.some(h => h.r);
+  $('#healthSum').textContent = !any ? 'čakám na dáta' : bad ? `${bad} problém${bad > 1 ? 'y' : ''} – pozri červené` : warn ? `${warn} na sledovanie` : 'Všetko v norme ✓';
+  $('#healthSum').className = 'hsum ' + (bad ? 'bad' : warn ? 'warn' : any ? 'ok' : '');
+  box.innerHTML = HEALTH.map(h => `<div class="hrow ${h.st}"><i></i><div><b>${h.label}</b><span>${h.r ? h.r.val : '–'}</span>${h.r && h.r.note ? `<small>${h.r.note}</small>` : ''}<p>${h.why}</p></div></div>`).join('');
+}
+
 // ---------- nočný režim: čierna obrazovka, tlmené čísla, appka beží ďalej ----------
 function renderNight() {
   if ($('#night').hidden) return;
@@ -547,11 +610,12 @@ function renderNight() {
   $('#nTemp').textContent = v.fapTemp == null ? '–' : Math.round(v.fapTemp);
   $('#nSoot').textContent = v.sootG == null ? '–' : v.sootG.toFixed(2);
   $('#nConn').textContent = state.running ? 'pripojené' : 'NEPRIPOJENÉ';
-  $('#nRegen').textContent = on ? 'REGENERÁCIA BEŽÍ – nevypínaj motor' : '';
-  $('#night').classList.toggle('alarm', on);
+  const bad = HEALTH.filter(h => h.st === 'bad').map(h => h.short);
+  $('#nRegen').textContent = on ? 'REGENERÁCIA BEŽÍ – nevypínaj motor' : bad.length ? '⚠ ' + bad.join(', ') : '';
+  $('#night').classList.toggle('alarm', on || bad.length > 0);
 }
 // Nastavenie: nočný režim zapnutý = appka ukazuje čiernu obrazovku. 2× ťuknutie ju na chvíľu odkryje,
-// po 60 s bez dotyku sa čierna obrazovka vráti. Vypnutý = normálna appka.
+// po 20 s bez dotyku sa čierna obrazovka vráti. Vypnutý = normálna appka.
 let nightOn = localStorage.getItem('fapNight') === '1', nightTap = 0, lastTouch = Date.now();
 function showNight(on) { $('#night').hidden = !on; if (on) renderNight(); }
 function setNight(on) {
@@ -568,7 +632,7 @@ $('#night').onclick = () => {
 };
 document.addEventListener('pointerdown', () => { lastTouch = Date.now(); }, true);
 setInterval(() => {
-  if (nightOn && $('#night').hidden && Date.now() - lastTouch > 60000) showNight(true);
+  if (nightOn && $('#night').hidden && Date.now() - lastTouch > 20000) showNight(true);
   renderNight();
   if (awakeVid && awakeVid.paused && !(wakeLock && !wakeLock.released)) awakeVid.play().catch(() => {}); // iOS video občas zastaví
 }, 2000);

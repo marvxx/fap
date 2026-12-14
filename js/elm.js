@@ -119,15 +119,15 @@ function demoBuild(cmd) {
   // index v "LL61CBdd..." -> bajt dát: (index-6)/2
   const at = idx => (idx - 6) / 2;
   if (cmd === '21FE') return frame('FE', 24, put => put(0, '0101'));
-  if (cmd === '21C9') return frame('C9', 36, put => { put(at(6), hx(rpm, 2)); put(at(10), hx(speed, 1)); put(at(12), hx(25 + 15 * Math.sin(s / 3), 1)); put(at(70), hx(45 + 10 * Math.sin(s), 2)); });
-  if (cmd === '21CA') return frame('CA', 24, put => { put(at(22), hx(1000 + rpm * 0.45, 2)); put(at(26), hx(985, 2)); put(at(46), hx(30, 1)); put(at(48), hx(28, 1)); });
+  if (cmd === '21C9') return frame('C9', 36, put => { put(at(26), hx(900, 2)); put(at(30), hx(880 + 20 * Math.sin(s), 2)); put(at(62), hx(85, 1)); put(at(74), hx(46, 2)); put(at(78), hx(44, 2)); put(at(82), hx(45, 2)); put(at(6), hx(rpm, 2)); put(at(10), hx(speed, 1)); put(at(12), hx(25 + 15 * Math.sin(s / 3), 1)); put(at(70), hx(45 + 10 * Math.sin(s), 2)); });
+  if (cmd === '21CA') return frame('CA', 44, put => { put(at(18), hx(1000 + rpm * 0.45 + 60, 2)); put(at(78), hx(500, 2)); put(at(82), hx(470, 2)); put(at(22), hx(1000 + rpm * 0.45, 2)); put(at(26), hx(985, 2)); put(at(46), hx(30, 1)); put(at(48), hx(28, 1)); });
   if (cmd === '21CB') {
     demoState.fapKm += 0.02; demoState.soot = Math.min(99, 38 + (demoState.fapKm - 8504) * 0.08);
     const rg = s % 90 > 60, temp = rg ? 590 + 20 * Math.sin(s) : 220 + 80 * Math.sin(s / 9);
     return frame('CB', 38, put => { put(at(24), hx(rg ? 2400 : 3100, 2)); put(at(36), hx(rpm / 80, 2)); put(at(48), hx(31, 2)); put(at(56), hx(temp, 2)); put(at(60), hx(rg ? 0x0C : 0, 1)); put(at(62), hx(412, 2)); put(at(66), hx(436, 2)); put(at(28), hx(5, 1)); put(at(30), hx(214600, 3)); put(at(40), hx(1350, 2)); put(at(44), hx(1262, 2)); put(at(74), hx(demoState.fapKm, 3)); });
   }
   if (cmd === '21CC') return frame('CC', 18, put => { put(at(24), hx(speed > 0 ? Math.min(6, 1 + Math.floor(speed / 25)) : 0, 1)); put(at(36), hx(141, 1)); });
-  if (cmd === '21CD') return frame('CD', 14, put => { put(at(12), hx(coolant + 50, 1)); put(at(16), hx(coolant > 85 ? 40 : 0, 1)); put(at(24), hx(120, 2)); put(at(28), hx(3, 1)); });
+  if (cmd === '21CD') return frame('CD', 14, put => { put(at(12), hx(coolant + 50, 1)); put(at(16), hx(coolant > 85 ? 40 : 0, 1)); put(at(24), hx(120, 2)); put(at(28), hx(3, 1)); put(at(30), hx(coolant + 45, 1)); });
   { const m = cmd.match(/^30([0-9A-F]{2})(00|01|11)$/); if (m) {
     if (m[2] === '00') { demoState.act = Date.now(); return '70' + m[1]; }
     if (m[2] === '11') return '70' + m[1] + '11';
