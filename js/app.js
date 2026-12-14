@@ -70,9 +70,13 @@ async function initElm() {
     }
     return null;
   };
+  // poradie ako vo FAPlite: ATAL, ATV1 (premenlivá dĺžka CAN rámca – PSA), 81 (StartCommunication), 1003
+  const startComm = async () => { await cmd('81', 3000); await cmd('1003', 3000); state.session = true; };
   const steps = [
-    ['6A8→688', async () => {}],
-    ['bez filtra', async () => { await cmd('ATAR'); state.autoRx = true; }],
+    ['ATV1 + 81/1003 (ako FAPlite)', async () => { await cmd('ATAL'); await cmd('ATV1'); await startComm(); }],
+    ['ATV0 + 81/1003', async () => { await cmd('ATV0'); await startComm(); }],
+    ['ATV1 bez filtra', async () => { await cmd('ATV1'); await cmd('ATAR'); state.autoRx = true; await startComm(); }],
+    ['relácia 10C0', async () => { await cmd('10C0', 3000); state.session = true; }],
     ['relácia 1081', async () => { await cmd('1081', 3000); state.session = true; }],
     ['adresa 6A9', async () => { await cmd('ATSH6A9'); await cmd('ATFCSH6A9'); ECU.header = '6A9'; }],
   ];
