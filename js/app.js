@@ -550,14 +550,29 @@ function renderNight() {
   $('#nRegen').textContent = on ? 'REGENERÁCIA BEŽÍ – nevypínaj motor' : '';
   $('#night').classList.toggle('alarm', on);
 }
-let nightTap = 0;
-$('#btnNight').onclick = () => { $('#night').hidden = false; renderNight(); };
+// Nastavenie: nočný režim zapnutý = appka ukazuje čiernu obrazovku. 2× ťuknutie ju na chvíľu odkryje,
+// po 60 s bez dotyku sa čierna obrazovka vráti. Vypnutý = normálna appka.
+let nightOn = localStorage.getItem('fapNight') === '1', nightTap = 0, lastTouch = Date.now();
+function showNight(on) { $('#night').hidden = !on; if (on) renderNight(); }
+function setNight(on) {
+  nightOn = on; localStorage.setItem('fapNight', on ? '1' : '0');
+  $('#btnNight').textContent = on ? '🌙 Nočný režim: ZAPNUTÝ' : '🌙 Nočný režim: vypnutý';
+  $('#btnNight').classList.toggle('on', on);
+  showNight(on);
+}
+$('#btnNight').onclick = () => setNight(!nightOn);
 $('#night').onclick = () => {
   const now = Date.now();
-  if (now - nightTap < 600) { $('#night').hidden = true; nightTap = 0; return; }
+  if (now - nightTap < 600) { showNight(false); nightTap = 0; lastTouch = now; return; }
   nightTap = now;
 };
-setInterval(renderNight, 2000); // aj keď nie je pripojené
+document.addEventListener('pointerdown', () => { lastTouch = Date.now(); }, true);
+setInterval(() => {
+  if (nightOn && $('#night').hidden && Date.now() - lastTouch > 60000) showNight(true);
+  renderNight();
+  if (awakeVid && awakeVid.paused && !(wakeLock && !wakeLock.released)) awakeVid.play().catch(() => {}); // iOS video občas zastaví
+}, 2000);
+setNight(nightOn);
 
 // ---------- chyby: čítanie a mazanie ----------
 async function dtcRead() {
@@ -661,7 +676,7 @@ function videoAwake() {
     awakeVid = document.createElement('video');
     Object.assign(awakeVid, { src: 'awake.mp4', loop: true, muted: true, playsInline: true });
     awakeVid.setAttribute('playsinline', ''); awakeVid.setAttribute('muted', '');
-    awakeVid.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0.01;bottom:0;left:0;pointer-events:none';
+    awakeVid.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0.02;bottom:0;left:0;pointer-events:none;z-index:1000';
     document.body.appendChild(awakeVid);
   }
   if (!awakeVid.paused) return;
