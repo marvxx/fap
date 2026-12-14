@@ -133,6 +133,8 @@ function demoBuild(cmd) {
     if (m[2] === '11') return '70' + m[1] + '11';
     return '70' + m[1] + (Date.now() - (demoState.act || 0) < 3000 ? '01' : '0200');
   } }
+  if (cmd === '14FF00') { demoState.cleared = true; return '54FF00'; }
+  if (cmd === '17FF00' && !demoState.cleared) return '5702047007047108';
   if (cmd === '17FF00') return '57 00'.replace(' ', '');
   if (cmd === '3E00') return '7E00';
   if (cmd === '0100') return '41 00 98 3B 80 13';

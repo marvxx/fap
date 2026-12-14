@@ -216,7 +216,7 @@ async function pollLoop() {
       const d = normalizeResponse(await cmd('17FF00'));
       if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
     }
-    computeValues(); guessRegen(); render(); n++;
+    computeValues(); guessRegen(); trackRegen(); render(); n++;
   }
 }
 
@@ -273,7 +273,7 @@ function render() {
   $('#fapLife').textContent = fmt(v.fapLife);
   $('#dtc').textContent = v.dtc == null ? '–' : v.dtc;
   const dl = state.dtcs || [];
-  $('#dtcCard').hidden = !dl.length;
+  $('#dtcNone').textContent = v.dtc == null ? 'Zatiaľ nenačítané – pripoj sa.' : dl.length ? '' : 'Žiadne chyby ✓';
   $('#dtcList').innerHTML = dl.map(d => `<div class="dtc"><b>${d.code}</b><span>${d.text}</span><small>stav ${d.status}</small></div>`).join('');
   // zoznamy
   for (const g of ['fap', 'eng', 'oth']) {
@@ -288,6 +288,7 @@ function render() {
     $('#regenTxt').className = 'regen ' + (rOn ? 'bad' : '');
   } else { $('#regenTxt').textContent = 'čakám na dáta'; $('#regenTxt').className = 'regen'; }
   const [rt] = regenText(); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
+  renderChart(); renderRegens();
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
@@ -409,6 +410,106 @@ async function exportRec() {
 function showNoBt() {
   $('#noBt').hidden = false;
 }
+
+// ---------- história: graf a regenerácie ----------
+const HIST_MS = 60 * 60 * 1000;
+let hist = []; try { hist = JSON.parse(localStorage.getItem('fapHist') || '[]').filter(h => Date.now() - h[0] < HIST_MS); } catch {}
+let regens = []; try { regens = JSON.parse(localStorage.getItem('fapRegens') || '[]'); } catch {}
+let curRegen = null, lastHist = 0, lastSave = 0;
+function trackRegen() {
+  const v = state.values, now = Date.now();
+  const save = !elm.demo; // ukážka sa neukladá
+  trackSample(v, now, save);
+  if (v.regenOn == null) return;
+  if (v.regenOn === 1 && !curRegen) {
+    curRegen = { start: now, end: now, km0: v.fapKm, km1: v.fapKm, soot0: v.sootG, soot1: v.sootG, tMax: v.fapTemp || 0, dpMax: v.dp || 0, partial: !hist.length || (hist[hist.length - 1] && hist[hist.length - 1][3] === 1) };
+    addLog('i', 'Regenerácia začala');
+  }
+  if (curRegen) {
+    curRegen.end = now; curRegen.km1 = v.fapKm; curRegen.soot1 = v.sootG;
+    curRegen.tMax = Math.max(curRegen.tMax, v.fapTemp || 0); curRegen.dpMax = Math.max(curRegen.dpMax, v.dp || 0);
+    curRegen.prevKm = v.lastRegen; curRegen.avgKm = v.avgRegen;
+    if (save) localStorage.setItem('fapCurRegen', JSON.stringify(curRegen));
+    if (v.regenOn === 0) { regens.unshift(curRegen); regens = regens.slice(0, 50); if (save) { localStorage.setItem('fapRegens', JSON.stringify(regens)); localStorage.removeItem('fapCurRegen'); } addLog('i', 'Regenerácia skončila'); curRegen = null; }
+  }
+}
+function trackSample(v, now, save) {
+  if (now - lastHist < (elm.demo ? 1000 : 5000) || v.fapTemp == null) return;
+  lastHist = now;
+  hist.push([now, Math.round(v.fapTemp), v.dp == null ? null : Math.round(v.dp), v.regenOn === 1 ? 1 : 0]);
+  while (hist.length && now - hist[0][0] > HIST_MS) hist.shift();
+  if (save && now - lastSave > 60000) { lastSave = now; try { localStorage.setItem('fapHist', JSON.stringify(hist)); } catch {} }
+}
+try { const c = JSON.parse(localStorage.getItem('fapCurRegen') || 'null'); if (c && Date.now() - c.end < 10 * 60000) curRegen = c; } catch {}
+
+function renderChart() {
+  const now = Date.now(), span = hist.length ? now - hist[0][0] : 0;
+  const WIN = Math.min(HIST_MS, Math.max(10, Math.ceil(span / 300000) * 5) * 60000); // 10–60 min podľa dĺžky dát
+  const W = 340, H = 170, L = 30, R = 30, T = 8, B = 18, t0 = now - WIN;
+  const x = t => L + (t - t0) / WIN * (W - L - R);
+  const yT = c => T + (1 - Math.min(c, 700) / 700) * (H - T - B), yD = d => T + (1 - Math.min(d, 150) / 150) * (H - T - B);
+  let g = '';
+  for (const c of [0, 200, 400, 600]) g += `<line x1="${L}" x2="${W - R}" y1="${yT(c)}" y2="${yT(c)}" stroke="#262a31"/><text x="${L - 4}" y="${yT(c) + 3}" text-anchor="end" fill="#f5a524" font-size="9">${c}</text>`;
+  for (const d of [0, 50, 100, 150]) g += `<text x="${W - R + 4}" y="${yD(d) + 3}" fill="#4da3ff" font-size="9">${d}</text>`;
+  const wm = WIN / 60000; for (const m of [wm, wm * 3 / 4, wm / 2, wm / 4, 0].map(Math.round)) g += `<text x="${x(now - m * 60000)}" y="${H - 4}" text-anchor="middle" fill="#8a919c" font-size="9">${m ? '-' + m + ' min' : 'teraz'}</text>`;
+  // regenerácia – podfarbenie
+  for (let i = 0; i < hist.length; i++) if (hist[i][3] && hist[i][0] >= t0) { const a = x(hist[i][0]), b = x(i + 1 < hist.length ? hist[i + 1][0] : hist[i][0] + 5000); g += `<rect x="${a}" y="${T}" width="${Math.max(1, b - a)}" height="${H - T - B}" fill="rgba(239,79,79,.22)"/>`; }
+  const line = (f, col) => { let d = '', pen = false; for (let i = 0; i < hist.length; i++) { const val = f(hist[i]); const gap = i && hist[i][0] - hist[i - 1][0] > 30000; if (val == null || hist[i][0] < t0) { pen = false; continue; } d += (pen && !gap ? 'L' : 'M') + x(hist[i][0]).toFixed(1) + ',' + val.toFixed(1); pen = true; } return d ? `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round"/>` : ''; };
+  g += line(h => h[2] == null ? null : yD(h[2]), '#4da3ff') + line(h => yT(h[1]), '#f5a524');
+  $('#chart').innerHTML = hist.length ? `<svg viewBox="0 0 ${W} ${H}">${g}</svg>` : '<p class="muted small">Graf sa začne kresliť po pripojení.</p>';
+}
+function renderRegens() {
+  const fmtD = ms => { const m = Math.round(ms / 60000); return m < 1 ? '< 1 min' : m + ' min'; };
+  const row = (r, live) => {
+    const d = new Date(r.start);
+    const km = r.km1 != null && r.km0 != null ? Math.round(r.km1 - r.km0) : null;
+    const soot = r.soot0 != null && r.soot1 != null ? `sadze ${r.soot0.toFixed(2)} → ${r.soot1.toFixed(2)} g/l · ` : '';
+    return `<div class="rg"><b>${live ? '🔥 práve beží · ' : ''}${d.toLocaleDateString('sk-SK')} ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })} · ${fmtD(r.end - r.start)}${r.partial ? ' (zachytená len časť)' : ''}</b>`
+      + `<small>max ${Math.round(r.tMax)} °C · max ΔP ${Math.round(r.dpMax)} mbar · ${soot}${km != null ? 'počas nej ' + km + ' km · ' : ''}${r.prevKm != null ? 'predchádzajúca pred ' + Math.round(r.prevKm) + ' km' : ''}</small></div>`;
+  };
+  const v = state.values;
+  const head = v.lastRegen != null ? `<div class="rg"><b>Podľa riadiacej jednotky</b><small>posledná pred ${fmt(v.lastRegen)} km · priemer 10 posledných ${fmt(v.avgRegen)} km</small></div>` : '';
+  $('#regenHist').innerHTML = head + (curRegen ? row(curRegen, true) : '') + regens.map(r => row(r)).join('') || '<p class="muted small">Zatiaľ žiadna zachytená regenerácia.</p>';
+}
+
+// ---------- chyby: čítanie a mazanie ----------
+async function dtcRead() {
+  if (!state.running) { $('#dtcOut').textContent = 'Najprv sa pripoj k autu.'; return; }
+  const was = state.running; state.running = false; await elm.queue;
+  const d = normalizeResponse(await cmd('17FF00', 3000));
+  if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); $('#dtcOut').textContent = 'Načítané ' + new Date().toLocaleTimeString('sk-SK'); $('#dtcOut').className = 'regen'; }
+  else { $('#dtcOut').textContent = 'Chyby sa nepodarilo načítať (' + (d.err || d.payload) + ')'; $('#dtcOut').className = 'regen bad'; }
+  render();
+  state.running = was; if (was) pollLoop();
+}
+async function dtcClear() {
+  const out = (t, c) => { $('#dtcOut').textContent = t; $('#dtcOut').className = 'regen ' + (c || ''); };
+  if (!state.running) { out('Najprv sa pripoj k autu.', 'warn'); return; }
+  const rpm = state.values.rpm;
+  if (rpm == null) { out('Neviem overiť, že motor stojí (chýbajú otáčky). Mazanie nespustím.', 'warn'); return; }
+  if (rpm > 0) { out('Motor beží – vypni ho, nechaj zapnutý kľúč a skús znova.', 'warn'); return; }
+  const n = (state.dtcs || []).length;
+  if (!confirm(`Vymazať ${n ? n + ' chýb' : 'chyby'} z pamäte motora?\n\nMotor vypnutý, kľúč zapnutý. Zmazané chyby sa už nedajú zobraziť.`)) return;
+  state.running = false; await elm.queue;
+  addLog('i', 'Mazanie chýb (14FF00)');
+  out('Mažem…', 'warn');
+  let r = normalizeResponse(await cmd('14FF00', 6000));
+  if (r.ok && /^7F1478/.test(r.payload)) { await new Promise(res => setTimeout(res, 3000)); r = { ok: true, payload: '54', negative: false }; }
+  const ok = r.ok && r.payload.startsWith('54');
+  addLog('i', 'Mazanie: ' + (ok ? 'OK' : (r.err || r.payload)));
+  await new Promise(res => setTimeout(res, 1500));
+  await dtcReadRaw();
+  const left = (state.dtcs || []).length;
+  out(ok ? (left ? `Vymazané, ale ${left} chýb sa hneď vrátilo – porucha stále trvá.` : 'Vymazané ✓ Pamäť chýb je prázdna.') : 'Riadiaca jednotka mazanie odmietla (' + (r.err || r.payload) + '). Pošli mi Denník.', ok && !left ? '' : 'bad');
+  render();
+  state.running = true; pollLoop();
+}
+async function dtcReadRaw() {
+  const d = normalizeResponse(await cmd('17FF00', 3000));
+  if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
+}
+$('#btnDtcRead').onclick = dtcRead;
+$('#btnDtcClear').onclick = dtcClear;
 
 // ---------- testy akčných členov ----------
 const act = { running: false, stop: false };

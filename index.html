@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=18">
+<link rel="stylesheet" href="css/app.css?v=20">
 </head>
 <body>
 <header>
@@ -35,6 +35,7 @@
 <nav>
   <button data-tab="tab-fap" class="on">FAP</button>
   <button data-tab="tab-eng">Motor</button>
+  <button data-tab="tab-dtc">Chyby</button>
   <button data-tab="tab-exp">Prieskum</button>
   <button data-tab="tab-log">Denník</button>
 </nav>
@@ -101,9 +102,16 @@
       </div>
     </div>
 
-    <div class="card" id="dtcCard" hidden>
-      <h3>Chyby v pamäti motora</h3>
-      <div id="dtcList"></div>
+    <div class="card">
+      <h3>Teplota a tlak na FAP <small class="muted">až 60 min dozadu</small></h3>
+      <div id="chart" class="chart"></div>
+      <div class="legend"><span class="lt">teplota FAP (°C)</span><span class="ld">tlakový rozdiel (mbar)</span><span class="lr">regenerácia</span></div>
+    </div>
+
+    <div class="card">
+      <h3>História regenerácií</h3>
+      <div id="regenHist" class="list"></div>
+      <p class="muted small">Zapisuje sa každá regenerácia, počas ktorej bola appka pripojená. Údaje „pred X km“ a „priemer“ hlási riadiaca jednotka sama.</p>
     </div>
 
     <div class="card"><h3>Všetky údaje o FAP</h3><div id="list-fap" class="list"></div></div>
@@ -121,6 +129,20 @@
       <div id="actList" class="actlist"></div>
       <p id="actOut" class="regen"></p>
       <button id="actStop" hidden>■ Zastaviť test</button>
+    </div>
+  </section>
+
+  <section id="tab-dtc" hidden>
+    <div class="card">
+      <h3>Chyby v pamäti motora</h3>
+      <div id="dtcList"></div>
+      <p id="dtcNone" class="muted">Načítavam…</p>
+      <div class="btns">
+        <button id="btnDtcRead">Načítať znova</button>
+        <button id="btnDtcClear" class="danger">Vymazať chyby</button>
+      </div>
+      <p id="dtcOut" class="regen"></p>
+      <p class="muted small">Mazanie: <b>motor vypnutý, kľúč zapnutý</b>. Vymaže zapísané chyby a zhasne kontrolku, ak už porucha netrvá. Ak porucha pretrváva, chyba sa po chvíli zapíše znova – vtedy treba nájsť príčinu. Pred mazaním si chyby odfoť alebo ulož Denník.</p>
     </div>
   </section>
 
@@ -155,9 +177,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=18"></script>
-<script src="js/ecu.js?v=18"></script>
-<script src="js/elm.js?v=18"></script>
-<script src="js/app.js?v=18"></script>
+<script src="js/dtc.js?v=20"></script>
+<script src="js/ecu.js?v=20"></script>
+<script src="js/elm.js?v=20"></script>
+<script src="js/app.js?v=20"></script>
 </body>
 </html>
