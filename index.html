@@ -80,6 +80,12 @@
     </div>
 
     <div class="card">
+      <h3>Regenerácia <small class="muted">odhad podľa EGR</small></h3>
+      <p id="regenTxt" class="regen">čakám na dáta</p>
+      <p class="muted small">Počas regenerácie motor drží ventil EGR zatvorený aj pri bežnej jazde. Ak to trvá vyše minúty, regenerácia pravdepodobne beží. Je to len odhad, kým nenájdeme teplotu FAP.</p>
+    </div>
+
+    <div class="card">
       <h3>Teplota a tlak na FAP</h3>
       <p class="muted">Pre tvoju jednotku (DCM3.5) ich zatiaľ nepoznáme – nemala ich ani FAPlite. Rovnako ešte nevieme spoľahlivo „km od poslednej regenerácie“. Nájdeme ich v záložke <b>Prieskum</b> pri jazde – potom sa objavia tu, aj so stavom „regenerácia beží“.</p>
     </div>
@@ -101,6 +107,7 @@
       <div class="btns">
         <button id="btnScan">Skenovať 21C0–21FF</button>
         <button id="btnRec">● Nahrávať záznam</button>
+        <button id="btnObd">Štandardné OBD2</button>
       </div>
       <p id="scanOut" class="muted small"></p>
       <input id="exploreIds" value="21C9 21CA 21CB 21CC 21CD" spellcheck="false">

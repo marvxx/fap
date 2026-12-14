@@ -59,7 +59,7 @@ async function initElm() {
   let r = normalizeResponse(await cmd('21FE', 4000));
   if (!r.ok) { // skús bez filtra prijímacej adresy
     addLog('i', 'Bez odpovede s filtrom 688, skúšam automatický príjem');
-    await cmd('ATAR');
+    await cmd('ATAR'); state.autoRx = true;
     r = normalizeResponse(await cmd('21FE', 4000));
   }
   if (r.ok && r.negative) { // jednotka chce diagnostickú reláciu
@@ -88,7 +88,7 @@ async function pollLoop() {
       if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
     }
     if (state.session && Date.now() - lastTester > 2000) { await cmd('3E00'); lastTester = Date.now(); }
-    computeValues(); render(); n++;
+    computeValues(); guessRegen(); render(); n++;
   }
 }
 
@@ -97,6 +97,25 @@ function computeValues() {
     const v = decodeParam(p, state.raw[p.cmd]);
     if (v !== null) state.values[p.id] = v;
   }
+}
+
+// ---------- odhad regenerácie podľa EGR ----------
+// Pri bežnej jazde (teplý motor, mierny plyn) má EGR požiadavku desiatky %. Počas regenerácie ju jednotka drží na ~0.
+// Na voľnobehu to neplatí (aj bez regenerácie býva 0–4 %), preto rátame len počas jazdy.
+const regen = { since: null, lastOpen: 0, samples: 0 };
+function guessRegen() {
+  const v = state.values, now = Date.now();
+  const driving = v.coolant >= 70 && v.speed >= 20 && v.pedal >= 5 && v.pedal <= 60 && v.rpm >= 1200;
+  if (!driving || v.egrReq == null) return; // brzdenie motorom, voľnobeh, studený motor – nič nemeníme
+  if (v.egrReq > 3) { regen.since = null; regen.lastOpen = now; regen.samples = 0; return; }
+  if (regen.since == null) regen.since = now;
+  regen.samples++;
+}
+function regenText() {
+  if (!regen.since) return regen.lastOpen ? ['EGR pracuje normálne – regenerácia nebeží', ''] : ['čakám na jazdu (teplý motor, mierny plyn)', ''];
+  const sec = Math.round((Date.now() - regen.since) / 1000);
+  if (sec < 60 || regen.samples < 10) return [`EGR zatvorený ${sec} s pri jazde – sledujem`, 'warn'];
+  return [`Pravdepodobne beží regenerácia – EGR zatvorený ${Math.floor(sec / 60)} min ${sec % 60} s. Nevypínaj motor.`, 'bad'];
 }
 
 // ---------- vykreslenie ----------
@@ -129,6 +148,7 @@ function render() {
     for (const p of ECU.params.filter(p => p.g === g)) $('#v-' + p.id).textContent = fmt(v[p.id], p);
   }
   // regenerácia – odhad: EGR zatvorený pri jazde + vysoké otáčky volnobehu nie sú spoľahlivé, preto len informácia
+  const [rt, rc] = regenText(); $('#regenTxt').textContent = rt; $('#regenTxt').className = 'regen ' + rc;
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
@@ -149,6 +169,43 @@ async function scanIds() {
   }
   $('#scanOut').textContent = 'Odpovedajú: ' + (found.join(', ') || 'nič');
   $('#exploreIds').value = found.join(' ');
+  state.running = wasRunning; if (wasRunning) pollLoop();
+}
+
+// ---------- štandardné OBD2 (mode 01) – čo motor ponúka ----------
+const OBD_NAMES = { '2C': 'EGR – požadovaná', '2D': 'EGR – odchýlka', '3C': 'Teplota katalyzátora B1S1', '3D': 'Teplota katalyzátora B2S1',
+  '3E': 'Teplota katalyzátora B1S2', '3F': 'Teplota katalyzátora B2S2', '78': 'Teplota výfukových plynov B1', '79': 'Teplota výfukových plynov B2',
+  '7A': 'Tlak DPF B1', '7B': 'Tlak DPF B2', '7C': 'Teplota DPF', '05': 'Chladiaca kvapalina', '0C': 'Otáčky', '0D': 'Rýchlosť', '0B': 'Tlak v sání (MAP)', '10': 'Prietok vzduchu (MAF)' };
+function obdData(text, pid) {
+  const j = normalizeResponse(text); if (!j.ok) return null;
+  const i = j.payload.indexOf('41' + pid); return i < 0 ? null : j.payload.substring(i + 4);
+}
+async function obdCheck() {
+  if (!state.running) { flash('Najprv sa pripoj'); return; }
+  const out = $('#scanOut'); out.textContent = 'Pýtam sa motora na štandardné OBD2 hodnoty…';
+  const wasRunning = state.running; state.running = false; state.explore = null; await elm.queue;
+  const sup = [];
+  try {
+    await cmd('ATSH7DF'); await cmd('ATAR');
+    for (let base = 0; base < 0xA0; base += 0x20) {
+      const b = base.toString(16).toUpperCase().padStart(2, '0');
+      const d = obdData(await cmd('01' + b, 3000), b); if (!d || d.length < 8) break;
+      const bits = parseInt(d.substring(0, 8), 16);
+      for (let k = 0; k < 32; k++) if (bits & (2 ** (31 - k))) sup.push((base + k + 1).toString(16).toUpperCase().padStart(2, '0'));
+      if (!(bits & 1)) break;
+    }
+    const lines = ['Motor podporuje PID: ' + (sup.join(' ') || 'žiadne / bez odpovede')];
+    for (const pid of ['2C', '3C', '3D', '3E', '3F', '78', '79', '7A', '7B', '7C']) {
+      if (!sup.includes(pid)) { if (['3C', '78', '7A', '7C'].includes(pid)) lines.push(`✗ ${OBD_NAMES[pid]} – nepodporuje`); continue; }
+      const d = obdData(await cmd('01' + pid), pid);
+      let val = d;
+      if (d && pid === '2C') val = Math.round(parseInt(d.substring(0, 2), 16) * 100 / 255) + ' %';
+      if (d && /^3[C-F]$/.test(pid)) val = (parseInt(d.substring(0, 4), 16) / 10 - 40).toFixed(0) + ' °C';
+      lines.push(`✓ ${OBD_NAMES[pid]}: ${val ?? 'bez odpovede'} (surové ${d ?? '–'})`);
+    }
+    out.textContent = lines.join('\n');
+  } catch (e) { out.textContent = 'Chyba: ' + e.message; }
+  await cmd('ATSH' + ECU.header); await cmd(state.autoRx ? 'ATAR' : 'ATCRA' + ECU.response);
   state.running = wasRunning; if (wasRunning) pollLoop();
 }
 
@@ -212,6 +269,7 @@ $('#btnDemo').onclick = () => start(true);
 $('#btnStop').onclick = stop;
 $('#btnScan').onclick = scanIds;
 $('#btnExplore').onclick = startExplore;
+$('#btnObd').onclick = obdCheck;
 $('#btnExploreStop').onclick = stopExplore;
 $('#btnRec').onclick = toggleRec;
 $('#ecuName').textContent = ECU.name;
