@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=25">
+<link rel="stylesheet" href="css/app.css?v=26">
 </head>
 <body>
 <header>
@@ -44,8 +44,7 @@
   <button data-tab="tab-health">Zdravie</button>
   <button data-tab="tab-eng">Motor</button>
   <button data-tab="tab-dtc">Chyby</button>
-  <button data-tab="tab-exp">Prieskum</button>
-  <button data-tab="tab-log">Denník</button>
+  <button data-tab="tab-more" class="gear" aria-label="Nástroje">⚙</button>
 </nav>
 
 <main>
@@ -173,7 +172,16 @@
     </div>
   </section>
 
+  <section id="tab-more" hidden>
+    <div class="card">
+      <h3>Nástroje</h3>
+      <button class="menuitem" data-go="tab-exp"><b>🔍 Prieskum</b><small>skenovanie blokov, sledovanie bajtov, nahrávanie záznamu, štandardné OBD2</small></button>
+      <button class="menuitem" data-go="tab-log"><b>📋 Denník</b><small>komunikácia s autom, ID riadiacej jednotky, uloženie záznamu</small></button>
+    </div>
+  </section>
+
   <section id="tab-exp" hidden>
+    <button class="back" data-go="tab-more">‹ Nástroje</button>
     <div class="card">
       <h3>Hľadanie skrytých hodnôt</h3>
       <p class="muted">1) Daj <b>Skenovať</b> – zistí, ktoré bloky dát motor posiela.<br>
@@ -195,6 +203,7 @@
   </section>
 
   <section id="tab-log" hidden>
+    <button class="back" data-go="tab-more">‹ Nástroje</button>
     <div class="card">
       <h3>Komunikácia s autom</h3>
       <p class="muted small">ID riadiacej jednotky: <code id="ecuId">–</code></p>
@@ -204,9 +213,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=25"></script>
-<script src="js/ecu.js?v=25"></script>
-<script src="js/elm.js?v=25"></script>
-<script src="js/app.js?v=25"></script>
+<script src="js/dtc.js?v=26"></script>
+<script src="js/ecu.js?v=26"></script>
+<script src="js/elm.js?v=26"></script>
+<script src="js/app.js?v=26"></script>
 </body>
 </html>

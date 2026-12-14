@@ -110,3 +110,7 @@ button.danger { border-color: #5a2a2a; color: #ff8a8a; }
 .trip.warn { border-left-color: var(--warn); } .trip.bad { border-left-color: var(--bad); }
 .trip > b { display: block; font-size: 14px; margin-bottom: 3px; } .trip small { display: block; color: var(--mut); font-size: 12px; margin-top: 3px; }
 .ti { font-size: 13px; } .ti.ok { color: var(--ok); } .ti.warn { color: var(--warn); } .ti.bad { color: var(--bad); }
+nav button.gear { flex: 0 0 48px; font-size: 21px; line-height: 1; }
+.menuitem { display: block; width: 100%; text-align: left; margin-top: 8px; padding: 12px 14px; }
+.menuitem b { display: block; font-size: 16px; } .menuitem small { display: block; color: var(--mut); font-weight: 400; font-size: 12px; margin-top: 2px; }
+.back { background: none; border: 0; color: var(--acc); padding: 4px 16px 8px; font-weight: 600; }

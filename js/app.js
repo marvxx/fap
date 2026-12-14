@@ -120,7 +120,7 @@ async function initElm() {
     await cmd('ATSP0'); const o2 = normalizeResponse(await cmd('0100', 8000)); await cmd('ATDPN');
     const obd = (o.ok && !o.negative) || (o2.ok && !o2.negative);
     throw new Error(obd
-      ? 'Auto odpovedá na bežné OBD2, ale motor nie na diagnostiku PSA. Pošli screenshot záložky Denník.'
+      ? 'Auto odpovedá na bežné OBD2, ale motor nie na diagnostiku PSA. Pošli screenshot Denníka (⚙ → Denník).'
       : 'Auto neodpovedá vôbec (' + (o2.err || o.err) + '). Naštartuj motor, skontroluj, či je adaptér zasunutý až na doraz, a či iná aplikácia (Car Scanner) nie je pripojená k adaptéru.');
   }
   state.blocksOk = await unlockBlocks();
@@ -767,11 +767,16 @@ $('#actStop').onclick = () => { act.stop = true; };
 actRender();
 
 // ---------- UI ----------
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-  document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== b.dataset.tab);
-  if (b.dataset.tab === 'tab-log') addLog('i', 'zobrazenie denníka');
-});
+// Prieskum a Denník sú v ponuke ⚙ (záložka tab-more) – ⚙ ostáva zvýraznené
+function showTab(id) {
+  const navId = ['tab-exp', 'tab-log'].includes(id) ? 'tab-more' : id;
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === navId));
+  document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
+  if (id === 'tab-log') addLog('i', 'zobrazenie denníka');
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => showTab(b.dataset.go));
 $('#btnConnect').onclick = () => start(false);
 $('#btnDemo').onclick = () => start(true);
 $('#btnStop').onclick = stop;
