@@ -80,13 +80,16 @@ async function initElm() {
     ['relácia 1081', async () => { await cmd('1081', 3000); state.session = true; }],
     ['adresa 6A9', async () => { await cmd('ATSH6A9'); await cmd('ATFCSH6A9'); ECU.header = '6A9'; }],
   ];
+  const saved = localStorage.getItem('fapStep');
+  steps.sort((a, b) => (b[0] === saved) - (a[0] === saved));
+  state.startComm = startComm;
   let r = null;
   for (const [what, prep] of steps) {
     setStatus('Hľadám motor: ' + what + '…', 'busy');
     addLog('i', 'Skúšam: ' + what);
     await prep();
     r = await probe(what);
-    if (r) { addLog('i', 'Motor odpovedá (' + what + ')'); break; }
+    if (r) { addLog('i', 'Motor odpovedá (' + what + ')'); localStorage.setItem('fapStep', what); break; }
   }
   if (!r) {
     // diagnostika: odpovedá auto vôbec na štandardné OBD2?
@@ -104,20 +107,29 @@ async function initElm() {
 }
 
 // ---------- čítanie dát ----------
+let fails = 0;
+function noteResult(r) { if (r.ok) fails = 0; else fails++; }
+async function recover() {
+  addLog('i', 'Motor prestal odpovedať – obnovujem reláciu');
+  setStatus('Obnovujem spojenie s motorom…', 'busy');
+  if (state.startComm) await state.startComm(); else { await cmd('81', 3000); await cmd('1003', 3000); }
+  fails = 0; setStatus('Pripojené k motoru', 'ok');
+}
 async function pollLoop() {
   let n = 0, lastTester = Date.now();
   while (state.running) {
+    if (fails >= 6) await recover();
+    if (state.session && Date.now() - lastTester > 2000) { await cmd('3E00'); lastTester = Date.now(); }
     if (state.explore && state.explore.ids.length) { await exploreTick(); continue; }
     for (const b of ECU.blocks) {
       if (!state.running) return;
-      const r = normalizeResponse(await cmd(b));
+      const r = normalizeResponse(await cmd(b)); noteResult(r);
       if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = Date.now(); }
     }
     if (n % 20 === 0) {
       const d = normalizeResponse(await cmd('17FF00'));
       if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
     }
-    if (state.session && Date.now() - lastTester > 2000) { await cmd('3E00'); lastTester = Date.now(); }
     computeValues(); guessRegen(); render(); n++;
   }
 }
@@ -187,17 +199,24 @@ function flash(t) { const f = $('#flash'); f.textContent = t; f.hidden = false; 
 // ---------- prieskum (hľadanie teploty a tlaku FAP) ----------
 async function scanIds() {
   if (!state.running) { flash('Najprv sa pripoj'); return; }
-  const found = [];
+  const found = [], refused = [], silent = [];
   state.explore = { ids: [], base: {}, prev: {}, min: {}, max: {} };
   $('#scanOut').textContent = 'Skenujem 21C0 – 21FF…';
   const wasRunning = state.running; state.running = false; await elm.queue;
   for (let id = 0xC0; id <= 0xFF; id++) {
     const c = '21' + id.toString(16).toUpperCase();
-    const r = normalizeResponse(await cmd(c, 1500));
+    let r = normalizeResponse(await cmd(c, 2500));
+    if (r.ok && r.negative) { // 7F 21 78 = jednotka ešte počíta, skús znova
+      if (r.payload.endsWith('78')) r = normalizeResponse(await cmd(c, 4000));
+      if (r.ok && r.negative) refused.push(c + ':' + r.payload.substring(4, 6));
+    }
+    if (!r.ok) silent.push(c);
     if (r.ok && !r.negative) found.push(c);
     $('#scanOut').textContent = `Skenujem ${c}… nájdené: ${found.join(', ') || '–'}`;
   }
-  $('#scanOut').textContent = 'Odpovedajú: ' + (found.join(', ') || 'nič');
+  const scanTxt = 'Odpovedajú: ' + (found.join(', ') || 'nič') + '\nOdmietnuté (kód): ' + (refused.join(' ') || '–') + '\nBez odpovede: ' + silent.length + '×';
+  addLog('i', scanTxt.replace(/\n/g, ' | '));
+  $('#scanOut').textContent = scanTxt;
   $('#exploreIds').value = found.join(' ');
   state.running = wasRunning; if (wasRunning) pollLoop();
 }
@@ -249,7 +268,7 @@ function stopExplore() { state.explore = null; }
 
 async function exploreTick() {
   const ex = state.explore; const c = ex.ids[ex.i++ % ex.ids.length];
-  const r = normalizeResponse(await cmd(c));
+  const r = normalizeResponse(await cmd(c)); noteResult(r);
   if (!r.ok || r.negative) return;
   const bytes = r.payload.substring(4).match(/../g) || [];
   ex.base[c] ??= bytes; ex.min[c] ??= bytes.map(b => parseInt(b, 16)); ex.max[c] ??= bytes.map(b => parseInt(b, 16));
@@ -275,7 +294,8 @@ function toggleRec() {
 setInterval(() => { if (state.recording) $('#btnRec').textContent = '■ Zastaviť záznam (' + state.rec.length + ')'; }, 1000);
 
 async function exportRec() {
-  const csv = 'cas;prikaz;odpoved\n' + state.rec.map(r => `${new Date(r[0]).toISOString()};${r[1]};${r[2]}`).join('\n');
+  const csv = 'cas;prikaz;odpoved\n' + state.rec.map(r => `${new Date(r[0]).toISOString()};${r[1]};${r[2]}`).join('\n')
+    + '\n\n# DENNIK\n' + logLines.map(l => '# ' + l).join('\n');
   const name = 'fap-zaznam-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.csv';
   const file = new File([csv], name, { type: 'text/csv' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {

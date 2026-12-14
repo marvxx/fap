@@ -65,6 +65,8 @@ function normalizeResponse(text) {
   const lines = text.replace(/>/g, '').split(/[\r\n]+/).map(l => l.trim().replace(/\s+/g, '')).filter(Boolean)
     .filter(l => !/^(SEARCHING|BUSINIT|STOPPED)/i.test(l));
   if (!lines.length) return { ok: false, err: 'prázdna odpoveď' };
+  // "7F xx 78" = odpoveď sa pripravuje; ak za ňou prišla skutočná odpoveď, použi tú
+  if (lines.length > 1 && /^7F[0-9A-F]{2}78$/i.test(lines[0])) lines.shift();
   const joined = lines.join(' ');
   if (/NO ?DATA|UNABLE|ERROR|CAN ?ERROR|BUS|\?/i.test(joined) && !/^[0-9A-F]+$/i.test(lines[0])) {
     return { ok: false, err: joined };
