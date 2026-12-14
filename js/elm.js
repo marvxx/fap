@@ -80,7 +80,7 @@ class Elm {
 }
 
 // ---------- Ukážkový režim (bez auta) ----------
-const demoState = { t0: Date.now(), fapKm: 412, soot: 38 };
+const demoState = { t0: Date.now(), fapKm: 8504, soot: 38 };
 function hx(v, bytes) { v = Math.max(0, Math.round(v)); return v.toString(16).toUpperCase().padStart(bytes * 2, '0').slice(-bytes * 2); }
 function demoReply(cmd) {
   return new Promise(res => setTimeout(() => res(demoBuild(cmd)), 60 + Math.random() * 60));
@@ -110,8 +110,8 @@ function demoBuild(cmd) {
   if (cmd === '21C9') return frame('C9', 36, put => { put(at(6), hx(rpm, 2)); put(at(10), hx(speed, 1)); put(at(12), hx(25 + 15 * Math.sin(s / 3), 1)); put(at(70), hx(45 + 10 * Math.sin(s), 2)); });
   if (cmd === '21CA') return frame('CA', 24, put => { put(at(22), hx(1000 + rpm * 0.45, 2)); put(at(26), hx(985, 2)); put(at(46), hx(30, 1)); put(at(48), hx(28, 1)); });
   if (cmd === '21CB') {
-    demoState.fapKm += 0.02; demoState.soot = Math.min(99, 38 + (demoState.fapKm - 412) * 0.08);
-    return frame('CB', 38, put => { put(at(28), hx(demoState.soot, 1)); put(at(30), hx(118400, 3)); put(at(40), hx(5000, 2)); put(at(44), hx(2650, 2)); put(at(74), hx(demoState.fapKm, 3)); });
+    demoState.fapKm += 0.02; demoState.soot = Math.min(99, 38 + (demoState.fapKm - 8504) * 0.08);
+    return frame('CB', 38, put => { put(at(28), hx(demoState.soot, 1)); put(at(30), hx(214600, 3)); put(at(40), hx(1350, 2)); put(at(44), hx(1262, 2)); put(at(74), hx(demoState.fapKm, 3)); });
   }
   if (cmd === '21CC') return frame('CC', 18, put => { put(at(36), hx(141, 1)); });
   if (cmd === '21CD') return frame('CD', 14, put => { put(at(12), hx(coolant + 50, 1)); put(at(16), hx(coolant > 85 ? 40 : 0, 1)); put(at(24), hx(120, 2)); put(at(28), hx(3, 1)); });

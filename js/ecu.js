@@ -9,11 +9,11 @@ const ECU = {
   blocks: ['21C9', '21CA', '21CB', '21CC', '21CD'],
   params: [
     // --- FAP / DPF ---
-    { id: 'soot',   g: 'fap', cmd: '21CB', s: 28, e: 30, f: 1, o: 0, unit: '%',  label: 'Zanesenie FAP (sadze)', note: 'z tabuľky DCM35 v1 – overiť', max: 100 },
-    { id: 'fapKm',  g: 'fap', cmd: '21CB', s: 74, e: 80, f: 1, o: 0, unit: 'km', label: 'Km od poslednej regenerácie', max: 1200 },
-    { id: 'fapLife',g: 'fap', cmd: '21CB', s: 30, e: 36, f: 1, o: 0, unit: 'km', label: 'FAP – zostávajúca životnosť', max: 160000 },
-    { id: 'addNow', g: 'fap', cmd: '21CB', s: 44, e: 48, f: 1, o: 0, unit: 'mL', label: 'Aditívum v nádržke' },
-    { id: 'addCap', g: 'fap', cmd: '21CB', s: 40, e: 44, f: 1, o: 0, unit: 'mL', label: 'Objem nádržky aditíva' },
+    { id: 'soot',   g: 'fap', cmd: '21CB', s: 28, e: 30, f: 1, o: 0, unit: '%',  label: 'Zanesenie FAP (sadze)', note: 'NEOVERENÉ – len z tabuľky DCM35 v1', max: 100 },
+    { id: 'fapKm',  g: 'fap', cmd: '21CB', s: 74, e: 80, f: 1, o: 0, unit: 'km', label: 'Najazdené s FAP (od výmeny/vyčistenia)' }, // overené: 8104→8504 km (aug–sep 2026)
+    { id: 'fapLife',g: 'fap', cmd: '21CB', s: 30, e: 36, f: 1, o: 0, unit: 'km', label: 'FAP – odhad zostávajúcej životnosti' }, // overené: ~212–215 tis. km
+    { id: 'addNow', g: 'fap', cmd: '21CB', s: 44, e: 48, f: 1, o: 0, unit: 'mL', label: 'Aditívum v nádržke' }, // overené: 1266 → 1262 mL
+    { id: 'addCap', g: 'fap', cmd: '21CB', s: 40, e: 44, f: 1, o: 0, unit: 'mL', label: 'Objem nádržky aditíva' }, // overené: 1350 mL
     // --- motor ---
     { id: 'rpm',    g: 'eng', cmd: '21C9', s: 6,  e: 10, f: 1,    o: 0,   unit: 'ot/min', label: 'Otáčky', max: 5000 },
     { id: 'speed',  g: 'eng', cmd: '21C9', s: 10, e: 12, f: 1,    o: 0,   unit: 'km/h', label: 'Rýchlosť', max: 200 },

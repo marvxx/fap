@@ -47,17 +47,16 @@
       </svg>
       <div class="gauge-txt">
         <div class="big"><span id="sootVal">–</span><small>%</small></div>
-        <div class="lbl">zanesenie filtra</div>
+        <div class="lbl">zanesenie filtra · neoverené</div>
         <div id="sootTxt" class="state">čakám na dáta</div>
       </div>
     </div>
 
     <div class="grid2">
       <div class="card">
-        <div class="lbl">Od poslednej regenerácie</div>
+        <div class="lbl">Najazdené s FAP</div>
         <div class="num"><span id="fapKm">–</span> <small>km</small></div>
-        <div class="bar"><i id="fapKmBar"></i></div>
-        <div class="hint">bežne ~400 – 1000 km</div>
+        <div class="hint">od výmeny alebo vyčistenia filtra</div>
       </div>
       <div class="card">
         <div class="lbl">Aditívum Eolys</div>
@@ -66,7 +65,7 @@
         <div class="hint">množstvo v nádržke</div>
       </div>
       <div class="card">
-        <div class="lbl">Zostávajúca životnosť FAP</div>
+        <div class="lbl">Odhad životnosti FAP</div>
         <div class="num"><span id="fapLife">–</span> <small>km</small></div>
       </div>
       <div class="card">
@@ -77,13 +76,9 @@
 
     <div class="card">
       <h3>Teplota a tlak na FAP</h3>
-      <p class="muted">Pre tvoju jednotku (DCM3.5) ich zatiaľ nepoznáme. Nájdeme ich v záložke <b>Prieskum</b> pri jazde – potom sa objavia tu, aj so stavom „regenerácia beží“.</p>
+      <p class="muted">Pre tvoju jednotku (DCM3.5) ich zatiaľ nepoznáme – nemala ich ani FAPlite. Rovnako ešte nevieme spoľahlivo „km od poslednej regenerácie“. Nájdeme ich v záložke <b>Prieskum</b> pri jazde – potom sa objavia tu, aj so stavom „regenerácia beží“.</p>
     </div>
 
-    <div class="card">
-      <h3>História regenerácií <button id="btnClearHist" class="mini">vymazať</button></h3>
-      <div id="history" class="list"></div>
-    </div>
     <p id="seen" class="muted center"></p>
   </section>
 

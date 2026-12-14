@@ -2,7 +2,6 @@
 const $ = s => document.querySelector(s);
 const elm = new Elm(msg => addLog('i', msg));
 const state = { running: false, values: {}, raw: {}, lastSeen: 0, rec: [], recording: false, explore: null, ecuId: '' };
-const LS_HIST = 'fap-history', LS_LAST = 'fap-last';
 
 // ---------- denník komunikácie ----------
 const logLines = [];
@@ -98,22 +97,6 @@ function computeValues() {
     const v = decodeParam(p, state.raw[p.cmd]);
     if (v !== null) state.values[p.id] = v;
   }
-  trackRegen();
-}
-
-// ---------- história regenerácií ----------
-function history() { try { return JSON.parse(localStorage.getItem(LS_HIST)) || []; } catch { return []; } }
-function trackRegen() {
-  const km = state.values.fapKm; if (km == null) return;
-  let last; try { last = JSON.parse(localStorage.getItem(LS_LAST)); } catch {}
-  if (!elm.demo) {
-    if (last && last.fapKm - km > 30) { // počítadlo kilometrov od regenerácie spadlo => prebehla regenerácia
-      const h = history(); h.unshift({ date: Date.now(), kmBefore: last.fapKm, sootBefore: last.soot ?? null });
-      localStorage.setItem(LS_HIST, JSON.stringify(h.slice(0, 50)));
-      flash('Zistená nová regenerácia FAP (po ' + Math.round(last.fapKm) + ' km)');
-    }
-    localStorage.setItem(LS_LAST, JSON.stringify({ fapKm: km, soot: state.values.soot ?? null, t: Date.now() }));
-  }
 }
 
 // ---------- vykreslenie ----------
@@ -130,7 +113,6 @@ function render() {
   $('#sootVal').textContent = soot == null ? '–' : Math.round(soot);
   $('#sootTxt').textContent = soot == null ? 'čakám na dáta' : pct < 50 ? 'filter v poriadku' : pct < 80 ? 'zanáša sa' : 'regenerácia čoskoro';
   $('#fapKm').textContent = fmt(v.fapKm);
-  $('#fapKmBar').style.width = Math.min(100, (v.fapKm || 0) / 10) + '%';
   $('#addNow').textContent = fmt(v.addNow);
   $('#addCap').textContent = v.addCap ? '/ ' + Math.round(v.addCap) + ' mL' : 'mL';
   $('#addBar').style.width = v.addCap ? Math.min(100, 100 * v.addNow / v.addCap) + '%' : '0%';
@@ -145,14 +127,6 @@ function render() {
   }
   // regenerácia – odhad: EGR zatvorený pri jazde + vysoké otáčky volnobehu nie sú spoľahlivé, preto len informácia
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
-  renderHistory();
-}
-
-function renderHistory() {
-  const h = history();
-  $('#history').innerHTML = h.length ? h.map(x =>
-    `<div class="row"><span>${new Date(x.date).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</span><b>${Math.round(x.kmBefore)} km</b><small>${x.sootBefore != null ? Math.round(x.sootBefore) + ' %' : ''}</small></div>`).join('')
-    : '<p class="muted">Zatiaľ žiadna. Aplikácia si regeneráciu všimne, keď počítadlo km od regenerácie spadne na nulu.</p>';
 }
 
 function flash(t) { const f = $('#flash'); f.textContent = t; f.hidden = false; setTimeout(() => f.hidden = true, 8000); }
@@ -236,7 +210,6 @@ $('#btnScan').onclick = scanIds;
 $('#btnExplore').onclick = startExplore;
 $('#btnExploreStop').onclick = stopExplore;
 $('#btnRec').onclick = toggleRec;
-$('#btnClearHist').onclick = () => { if (confirm('Vymazať históriu regenerácií?')) { localStorage.removeItem(LS_HIST); renderHistory(); } };
 $('#ecuName').textContent = ECU.name;
 if (!elm.supported) showNoBt();
 render();
