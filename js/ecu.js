@@ -38,6 +38,11 @@ const ECU = {
   ],
 };
 
+// FAPlite posiela bloky 21xx s príponou 8001 (inak motor odpovie 7F 21 12 = neplatný formát).
+// Výnimky ako vo FAPlite: 2180, 21FE, 17FF00, 21D1…
+const REQ_PLAIN = new Set(); // bloky, ktoré odpovedali len bez prípony
+function req(id) { return (/^21[0-9A-F]{2}$/i.test(id) && !/^21(80|FE|D1)$/i.test(id) && !REQ_PLAIN.has(id)) ? id + '8001' : id; }
+
 // Dekóduje hodnotu z odpovede vo formáte "LL61CB...."
 function decodeParam(p, resp) {
   if (!resp || resp.length < p.e) return null;

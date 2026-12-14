@@ -59,12 +59,12 @@ async function initElm() {
   // skúša identifikáciu aj priamo dátový blok – niektoré jednotky 21FE nepoznajú
   const probe = async (what) => {
     for (const c of ['21FE', '21C9']) {
-      const r = normalizeResponse(await cmd(c, 3000));
+      const r = normalizeResponse(await cmd(req(c), 3000));
       if (r.ok && !r.negative) return r;
       if (r.ok && r.negative && !state.session) { // jednotka chce diagnostickú reláciu
         addLog('i', what + ': odmietnuté, otváram reláciu 10C0');
         await cmd('10C0', 3000); state.session = true;
-        const r2 = normalizeResponse(await cmd(c, 3000));
+        const r2 = normalizeResponse(await cmd(req(c), 3000));
         if (r2.ok && !r2.negative) return r2;
       }
     }
@@ -110,7 +110,7 @@ async function initElm() {
 // Motor po pripojení cez CAN dáva len bloky 21D1–21D9; FAPlite čítala 21C9–21CD.
 // Skúsime diagnostické relácie a potom K-line (ISO 14230), cez ktorú FAPlite pravdepodobne komunikovala.
 async function unlockBlocks() {
-  const test = async () => { const r = normalizeResponse(await cmd('21C9', 3000)); addLog('i', '21C9 → ' + (r.ok ? r.payload.substring(0, 12) : r.err)); return r.ok && !r.negative; };
+  const test = async () => { const r = normalizeResponse(await cmd(req('21C9'), 3000)); addLog('i', '21C9 → ' + (r.ok ? r.payload.substring(0, 12) : r.err)); return r.ok && !r.negative; };
   setStatus('Sprístupňujem dáta FAP…', 'busy');
   if (await test()) { addLog('i', 'Bloky 21C9–21CD dostupné'); return true; }
   for (const seq of [['10C0'], ['10A4'], ['10C0', '10A4'], ['2180'], ['1085'], ['1081']]) {
@@ -173,7 +173,7 @@ async function pollLoop() {
     if (!state.blocksOk) await obdPoll();
     else for (const b of ECU.blocks) {
       if (!state.running) return;
-      const r = normalizeResponse(await cmd(b)); noteResult(r);
+      const r = normalizeResponse(await cmd(req(b))); noteResult(r);
       if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = Date.now(); }
     }
     if (n % 20 === 0) {
@@ -255,9 +255,13 @@ async function scanIds() {
   const wasRunning = state.running; state.running = false; await elm.queue;
   for (let id = 0xC0; id <= 0xFF; id++) {
     const c = '21' + id.toString(16).toUpperCase();
-    let r = normalizeResponse(await cmd(c, 2500));
+    let r = normalizeResponse(await cmd(req(c), 2500));
+    if (r.ok && r.negative && r.payload.endsWith('12') && req(c) !== c) { // skús bez prípony 8001
+      const r2 = normalizeResponse(await cmd(c, 2500));
+      if (r2.ok && !r2.negative) { REQ_PLAIN.add(c); r = r2; }
+    }
     if (r.ok && r.negative) { // 7F 21 78 = jednotka ešte počíta, skús znova
-      if (r.payload.endsWith('78')) r = normalizeResponse(await cmd(c, 4000));
+      if (r.payload.endsWith('78')) r = normalizeResponse(await cmd(req(c), 4000));
       if (r.ok && r.negative) refused.push(c + ':' + r.payload.substring(4, 6));
     }
     if (!r.ok) silent.push(c);
@@ -318,7 +322,8 @@ function stopExplore() { state.explore = null; }
 
 async function exploreTick() {
   const ex = state.explore; const c = ex.ids[ex.i++ % ex.ids.length];
-  const r = normalizeResponse(await cmd(c)); noteResult(r);
+  let r = normalizeResponse(await cmd(req(c))); noteResult(r);
+  if (r.ok && r.negative && req(c) !== c) { const r2 = normalizeResponse(await cmd(c)); if (r2.ok && !r2.negative) { REQ_PLAIN.add(c); r = r2; } }
   if (!r.ok || r.negative) return;
   const bytes = r.payload.substring(4).match(/../g) || [];
   ex.base[c] ??= bytes; ex.min[c] ??= bytes.map(b => parseInt(b, 16)); ex.max[c] ??= bytes.map(b => parseInt(b, 16));

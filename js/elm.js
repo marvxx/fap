@@ -86,7 +86,7 @@ function demoReply(cmd) {
   return new Promise(res => setTimeout(() => res(demoBuild(cmd)), 60 + Math.random() * 60));
 }
 function demoBuild(cmd) {
-  cmd = cmd.toUpperCase();
+  cmd = cmd.toUpperCase().replace(/^(21[0-9A-F]{2})8001$/, '$1');
   if (cmd.startsWith('AT')) return cmd === 'ATZ' ? 'ELM327 v2.3' : cmd === 'ATRV' ? '14.1V' : 'OK';
   const s = (Date.now() - demoState.t0) / 1000;
   const rpm = 1600 + 700 * Math.sin(s / 7) + 200 * Math.sin(s / 1.3);
