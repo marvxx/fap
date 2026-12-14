@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=24">
+<link rel="stylesheet" href="css/app.css?v=25">
 </head>
 <body>
 <header>
@@ -140,6 +140,11 @@
       <div id="healthList"></div>
       <p class="muted small">Hranice sú orientačné pre 2.0 HDi. Zobrazuje sa <b>skutočná / požadovaná</b> hodnota. Šedé = práve sa nehodnotí (napr. treba pridať plyn alebo zahriať motor). Jednorazový výkyv nevadí, dôležité je, či sa odchýlka drží.</p>
     </div>
+    <div class="card">
+      <h3>História jázd</h3>
+      <div id="tripList"></div>
+      <p class="muted small">Každá jazda s pripojenou appkou sa zapíše sama. Uvádza sa len to, čo bolo mimo normy dlhšie (problém aspoň 10 s, sledovanie aspoň 30 s), s najhoršou nameranou hodnotou.</p>
+    </div>
   </section>
 
   <section id="tab-eng" hidden>
@@ -199,9 +204,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=24"></script>
-<script src="js/ecu.js?v=24"></script>
-<script src="js/elm.js?v=24"></script>
-<script src="js/app.js?v=24"></script>
+<script src="js/dtc.js?v=25"></script>
+<script src="js/ecu.js?v=25"></script>
+<script src="js/elm.js?v=25"></script>
+<script src="js/app.js?v=25"></script>
 </body>
 </html>

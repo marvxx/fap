@@ -288,7 +288,7 @@ function render() {
     $('#regenTxt').className = 'regen ' + (rOn ? 'bad' : '');
   } else { $('#regenTxt').textContent = 'čakám na dáta'; $('#regenTxt').className = 'regen'; }
   const [rt] = regenText(); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
-  renderChart(); renderRegens(); renderNight(); renderHealth();
+  renderChart(); renderRegens(); renderNight(); renderHealth(); renderTrips();
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
@@ -593,6 +593,60 @@ function evalHealth() {
   if (v.rpm > 500) { if (!state.runStart) state.runStart = Date.now(); } else state.runStart = null;
   state.runMin = state.runStart ? (Date.now() - state.runStart) / 60000 : 0;
   for (const h of HEALTH) { const r = h.f(v); h.r = r; h.st = r ? r.st : 'na'; }
+  trackTrip(v);
+}
+
+// ---------- história jázd: súhrn zdravia za každú jazdu ----------
+// Jazda začne pri naštartovaní (otáčky > 500), skončí po 60 s s vypnutým motorom alebo ak sa appka dlho neozve.
+let trips = []; try { trips = JSON.parse(localStorage.getItem('fapTrips') || '[]'); } catch {}
+let trip = null, tripOff = 0;
+try { trip = JSON.parse(localStorage.getItem('fapTripCur') || 'null'); } catch {}
+if (trip && Date.now() - trip.upd > 10 * 60000) endTrip(); // stará rozbehnutá jazda (appka bola zavretá)
+function tripSave() { if (!elm.demo) try { localStorage.setItem('fapTripCur', JSON.stringify(trip)); } catch {} }
+function endTrip() {
+  if (!trip) return;
+  if (trip.last - trip.start >= 60000) {
+    trips.unshift(trip); trips = trips.slice(0, 300);
+    if (!trip.demo) try { localStorage.setItem('fapTrips', JSON.stringify(trips)); } catch {}
+    addLog('i', 'Jazda uložená do histórie');
+  }
+  trip = null; localStorage.removeItem('fapTripCur');
+}
+function trackTrip(v) {
+  const now = Date.now(), run = v.rpm > 500;
+  if (!trip) { if (!run) return; trip = { start: now, last: now, upd: now, km0: v.fapKm, km1: v.fapKm, it: {}, mx: {}, regen: 0, demo: elm.demo }; }
+  const dt = Math.min(10000, now - trip.upd); trip.upd = now;
+  if (run) { trip.last = now; tripOff = 0; } else { tripOff += dt; if (tripOff > 60000) return endTrip(); }
+  if (v.fapKm != null) { if (trip.km0 == null) trip.km0 = v.fapKm; trip.km1 = v.fapKm; }
+  if (v.regenOn === 1) trip.regen = 1;
+  const mx = (k, x, min) => { if (x == null) return; trip.mx[k] = trip.mx[k] == null ? x : min ? Math.min(trip.mx[k], x) : Math.max(trip.mx[k], x); };
+  mx('cool', v.coolant); mx('oil', v.oilTemp); mx('fap', v.fapTemp); mx('speed', v.speed); if (run) mx('batt', v.batt, true);
+  for (const h of HEALTH) {
+    if (h.st !== 'warn' && h.st !== 'bad') continue;
+    const it = trip.it[h.id] || (trip.it[h.id] = { w: 0, b: 0 });
+    if (h.st === 'bad') it.b += dt; else it.w += dt;
+    if (h.st === 'bad' || !it.val || it.worst !== 'bad') { it.worst = h.st === 'bad' ? 'bad' : it.worst || 'warn'; it.val = h.r.val; it.note = h.r.note || ''; }
+  }
+  if (now - (trip.saved || 0) > 30000) { trip.saved = now; tripSave(); }
+}
+function tripIssues(t) { // len trvalejšie odchýlky: problém ≥ 10 s alebo sledovanie ≥ 30 s
+  return HEALTH.map(h => ({ h, it: t.it[h.id] })).filter(x => x.it && (x.it.b >= 10000 || x.it.w >= 30000));
+}
+function renderTrips() {
+  const box = $('#tripList'); if (!box) return;
+  const all = (trip ? [Object.assign({ live: 1 }, trip)] : []).concat(trips);
+  if (!all.length) { box.innerHTML = '<p class="muted small">Zatiaľ žiadna jazda. Zapíše sa sama po naštartovaní.</p>'; return; }
+  const dur = ms => { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
+  box.innerHTML = all.slice(0, 40).map(t => {
+    const d = new Date(t.start), iss = tripIssues(t);
+    const km = t.km1 != null && t.km0 != null ? Math.max(0, Math.round(t.km1 - t.km0)) + ' km · ' : '';
+    const st = iss.some(x => x.it.b >= 10000) ? 'bad' : iss.length ? 'warn' : 'ok';
+    const head = `${t.live ? '▶ práve teraz · ' : ''}${d.toLocaleDateString('sk-SK')} ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })} · ${km}${dur(t.last - t.start)}${t.regen ? ' · 🔥 regenerácia' : ''}`;
+    const body = iss.length ? iss.map(x => `<div class="ti ${x.it.b >= 10000 ? 'bad' : 'warn'}">⚠ <b>${x.h.short}</b> ${dur(x.it.b + x.it.w) === '0 min' ? '< 1 min' : dur(x.it.b + x.it.w)} · najhoršie ${x.it.val}${x.it.note ? ' (' + x.it.note + ')' : ''}</div>`).join('') : '<div class="ti ok">✓ bez problémov</div>';
+    const m = t.mx, f = (x, u) => x == null ? '–' : Math.round(x) + u;
+    const stats = `kvapalina max ${f(m.cool, ' °C')} · olej max ${f(m.oil, ' °C')} · FAP max ${f(m.fap, ' °C')} · nabíjanie min ${m.batt == null ? '–' : m.batt.toFixed(1) + ' V'}`;
+    return `<div class="trip ${st}"><b>${head}</b>${body}<small>${stats}</small></div>`;
+  }).join('');
 }
 function renderHealth() {
   const box = $('#healthList'); if (!box) return;
