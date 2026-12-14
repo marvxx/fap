@@ -416,19 +416,37 @@ render();
 autoStart();
 
 // ---------- displej stále zapnutý ----------
-let wakeLock = null;
+let wakeLock = null, awakeVid = null;
+// Náhrada pre iPhone/Bluefy (Wake Lock zakázaný): stlmené neviditeľné video v slučke – iOS potom nezhasína displej.
+// Video sa smie spustiť len po ťuknutí, preto sa volá aj z kliknutia.
+function videoAwake() {
+  if (!awakeVid) {
+    awakeVid = document.createElement('video');
+    Object.assign(awakeVid, { src: 'awake.mp4', loop: true, muted: true, playsInline: true });
+    awakeVid.setAttribute('playsinline', ''); awakeVid.setAttribute('muted', '');
+    awakeVid.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0.01;bottom:0;left:0;pointer-events:none';
+    document.body.appendChild(awakeVid);
+  }
+  if (!awakeVid.paused) return;
+  awakeVid.play().then(() => { $('#awake').textContent = 'Displej ostane zapnutý, kým je appka otvorená.'; })
+    .catch(() => { $('#awake').textContent = 'Ťukni kamkoľvek do appky, aby displej nezhasínal.'; });
+}
 async function keepAwake() {
   if (document.visibilityState !== 'visible') return;
-  if (!('wakeLock' in navigator)) { $('#awake').textContent = 'Tento prehliadač nevie držať displej zapnutý – nastav si v telefóne dlhšie zhasínanie.'; return; }
   if (wakeLock && !wakeLock.released) return;
-  try {
-    wakeLock = await navigator.wakeLock.request('screen');
-    $('#awake').textContent = 'Displej ostane zapnutý, kým je appka otvorená.';
-    wakeLock.addEventListener('release', () => { $('#awake').textContent = ''; });
-  } catch (e) { $('#awake').textContent = 'Displej sa nepodarilo udržať zapnutý (' + e.name + ').'; }
+  if ('wakeLock' in navigator) {
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      $('#awake').textContent = 'Displej ostane zapnutý, kým je appka otvorená.';
+      if (awakeVid) awakeVid.pause();
+      return;
+    } catch {}
+  }
+  videoAwake();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); autoStart(); } });
-document.addEventListener('click', keepAwake);
+// pri ťuknutí spusti video hneď (iOS ho povolí len priamo v ťuknutí), Wake Lock ho potom prípadne nahradí
+document.addEventListener('click', () => { if (!(wakeLock && !wakeLock.released)) { videoAwake(); keepAwake(); } });
 keepAwake();
 
 // ---------- nová verzia appky ----------
