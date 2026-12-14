@@ -8,7 +8,7 @@ const logLines = [];
 function addLog(kind, msg) {
   const t = new Date().toLocaleTimeString('sk-SK');
   logLines.push(`${t} ${kind === 'tx' ? '→' : kind === 'rx' ? '←' : '•'} ${msg}`);
-  if (logLines.length > 400) logLines.shift();
+  if (logLines.length > 3000) logLines.shift();
   const el = $('#log'); if (el && !el.closest('[hidden]')) { el.textContent = logLines.slice(-150).join('\n'); el.scrollTop = el.scrollHeight; }
 }
 async function cmd(c, timeout) {
@@ -101,9 +101,37 @@ async function initElm() {
       ? 'Auto odpovedá na bežné OBD2, ale motor nie na diagnostiku PSA. Pošli screenshot záložky Denník.'
       : 'Auto neodpovedá vôbec (' + (o2.err || o.err) + '). Naštartuj motor, skontroluj, či je adaptér zasunutý až na doraz, a či iná aplikácia (Car Scanner) nie je pripojená k adaptéru.');
   }
+  await unlockBlocks();
   state.ecuId = r.payload;
   $('#ecuId').textContent = r.payload.startsWith('61FE') ? r.payload.substring(4, 40) : '';
   setStatus(elm.demo ? 'Ukážkový režim – vymyslené dáta' : 'Pripojené k motoru', 'ok');
+}
+
+// Motor po pripojení cez CAN dáva len bloky 21D1–21D9; FAPlite čítala 21C9–21CD.
+// Skúsime diagnostické relácie a potom K-line (ISO 14230), cez ktorú FAPlite pravdepodobne komunikovala.
+async function unlockBlocks() {
+  const test = async () => { const r = normalizeResponse(await cmd('21C9', 3000)); addLog('i', '21C9 → ' + (r.ok ? r.payload.substring(0, 12) : r.err)); return r.ok && !r.negative; };
+  setStatus('Sprístupňujem dáta FAP…', 'busy');
+  if (await test()) { addLog('i', 'Bloky 21C9–21CD dostupné'); return true; }
+  for (const seq of [['10C0'], ['10A4'], ['10C0', '10A4'], ['2180'], ['1085'], ['1081']]) {
+    addLog('i', 'Skúšam reláciu: ' + seq.join(' + '));
+    for (const c of seq) await cmd(c, 3000);
+    state.session = true;
+    if (await test()) { addLog('i', 'Bloky dostupné po ' + seq.join(' + ')); localStorage.setItem('fapUnlock', seq.join(',')); return true; }
+  }
+  addLog('i', 'Skúšam K-line (ISO 14230 fast init)');
+  setStatus('Skúšam K-line…', 'busy');
+  for (const c of ['ATSP5', 'ATSH8110F1', 'ATST96']) await cmd(c);
+  await cmd('ATFI', 6000);
+  for (const c of ['81', '10C0', '10A4']) await cmd(c, 3000);
+  state.session = true;
+  if (await test()) { addLog('i', 'Bloky dostupné cez K-line'); state.kline = true; localStorage.setItem('fapUnlock', 'kline'); return true; }
+  addLog('i', 'Nepodarilo sa – vraciam CAN, budem čítať 21D1–21D9');
+  for (const c of ['ATSP6', 'ATSH' + ECU.header, 'ATFCSH' + ECU.header, 'ATFCSD300000', 'ATFCSM1', 'ATV1']) await cmd(c);
+  await cmd(state.autoRx ? 'ATAR' : 'ATCRA' + ECU.response);
+  await cmd('81', 3000);
+  $('#exploreIds').value = '21D1 21D2 21D5 21D6 21D7 21D8 21D9';
+  return false;
 }
 
 // ---------- čítanie dát ----------
@@ -112,14 +140,18 @@ function noteResult(r) { if (r.ok) fails = 0; else fails++; }
 async function recover() {
   addLog('i', 'Motor prestal odpovedať – obnovujem reláciu');
   setStatus('Obnovujem spojenie s motorom…', 'busy');
-  if (state.startComm) await state.startComm(); else { await cmd('81', 3000); await cmd('1003', 3000); }
+  if (state.kline) { await cmd('ATFI', 6000); for (const c of ['81', '10C0', '10A4']) await cmd(c, 3000); }
+  else {
+    if (state.startComm) await state.startComm(); else await cmd('81', 3000);
+    const u = localStorage.getItem('fapUnlock'); if (u && u !== 'kline') for (const c of u.split(',')) await cmd(c, 3000);
+  }
   fails = 0; setStatus('Pripojené k motoru', 'ok');
 }
 async function pollLoop() {
   let n = 0, lastTester = Date.now();
   while (state.running) {
     if (fails >= 6) await recover();
-    if (state.session && Date.now() - lastTester > 2000) { await cmd('3E00'); lastTester = Date.now(); }
+    if (state.session && Date.now() - lastTester > 2000) { await cmd('3E'); lastTester = Date.now(); }
     if (state.explore && state.explore.ids.length) { await exploreTick(); continue; }
     for (const b of ECU.blocks) {
       if (!state.running) return;
