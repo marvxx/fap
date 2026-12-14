@@ -113,7 +113,7 @@ function demoBuild(cmd) {
     demoState.fapKm += 0.02; demoState.soot = Math.min(99, 38 + (demoState.fapKm - 8504) * 0.08);
     return frame('CB', 38, put => { put(at(28), hx(demoState.soot, 1)); put(at(30), hx(214600, 3)); put(at(40), hx(1350, 2)); put(at(44), hx(1262, 2)); put(at(74), hx(demoState.fapKm, 3)); });
   }
-  if (cmd === '21CC') return frame('CC', 18, put => { put(at(36), hx(141, 1)); });
+  if (cmd === '21CC') return frame('CC', 18, put => { put(at(24), hx(speed > 0 ? Math.min(6, 1 + Math.floor(speed / 25)) : 0, 1)); put(at(36), hx(141, 1)); });
   if (cmd === '21CD') return frame('CD', 14, put => { put(at(12), hx(coolant + 50, 1)); put(at(16), hx(coolant > 85 ? 40 : 0, 1)); put(at(24), hx(120, 2)); put(at(28), hx(3, 1)); });
   if (cmd === '17FF00') return '57 00'.replace(' ', '');
   if (cmd === '3E00') return '7E00';

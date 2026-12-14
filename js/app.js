@@ -85,7 +85,7 @@ async function pollLoop() {
     }
     if (n % 20 === 0) {
       const d = normalizeResponse(await cmd('17FF00'));
-      if (d.ok && !d.negative) state.values.dtc = parseInt(d.resp.substring(4, 6), 16);
+      if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
     }
     if (state.session && Date.now() - lastTester > 2000) { await cmd('3E00'); lastTester = Date.now(); }
     computeValues(); render(); n++;
@@ -118,6 +118,9 @@ function render() {
   $('#addBar').style.width = v.addCap ? Math.min(100, 100 * v.addNow / v.addCap) + '%' : '0%';
   $('#fapLife').textContent = fmt(v.fapLife);
   $('#dtc').textContent = v.dtc == null ? '–' : v.dtc;
+  const dl = state.dtcs || [];
+  $('#dtcCard').hidden = !dl.length;
+  $('#dtcList').innerHTML = dl.map(d => `<div class="dtc"><b>${d.code}</b><span>${d.text}</span><small>stav ${d.status}</small></div>`).join('');
   // zoznamy
   for (const g of ['eng', 'oth']) {
     const box = $('#list-' + g);
@@ -169,7 +172,8 @@ async function exploreTick() {
   box.innerHTML = `<h4>${c} <small>${bytes.length} B</small></h4><div class="bytes">` + bytes.map((b, i) => {
     const changed = ex.max[c][i] !== ex.min[c][i];
     const idx = 6 + i * 2; // index v reťazci LL61xx..
-    return `<div class="byte ${changed ? 'chg' : ''}" title="index ${idx}"><i>${i}</i><b>${b}</b><span>${parseInt(b, 16)}</span>${changed ? `<em>${ex.min[c][i]}–${ex.max[c][i]}</em>` : ''}</div>`;
+    const known = ECU.params.find(p => p.cmd === c && p.s < idx + 2 && p.e > idx);
+    return `<div class="byte ${changed ? 'chg' : ''} ${known ? 'known' : ''}" title="index ${idx}${known ? ' – ' + known.label : ''}"><i>${i}</i><b>${b}</b><span>${parseInt(b, 16)}</span>${changed ? `<em>${ex.min[c][i]}–${ex.max[c][i]}</em>` : ''}</div>`;
   }).join('') + '</div>';
 }
 

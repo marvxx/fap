@@ -23,6 +23,7 @@ const ECU = {
     { id: 'atmo',   g: 'eng', cmd: '21CA', s: 26, e: 30, f: 1,    o: 0,   unit: 'mbar', label: 'Atmosférický tlak' },
     { id: 'egrReq', g: 'eng', cmd: '21CA', s: 46, e: 48, f: 1,    o: 0,   unit: '%',    label: 'EGR – požadovaná', max: 100 },
     { id: 'egrPos', g: 'eng', cmd: '21CA', s: 48, e: 50, f: 1,    o: 0,   unit: '%',    label: 'EGR – skutočná', max: 100 },
+    { id: 'gear',   g: 'eng', cmd: '21CC', s: 25, e: 26, f: 1,    o: 0,   unit: '',     label: 'Zaradený prevodový stupeň' }, // z FAPlite DCM35v2, overiť
     { id: 'inj1',   g: 'eng', cmd: '21C9', s: 70, e: 74, f: 0.01, o: 0,   unit: 'ms',   label: 'Vstrek – valec 1' },
     // --- ostatné ---
     { id: 'batt',   g: 'oth', cmd: '21CC', s: 36, e: 38, f: 0.1,  o: 0,   unit: 'V',    label: 'Napätie batérie' },
@@ -41,6 +42,21 @@ function decodeParam(p, resp) {
   const raw = parseInt(hex, 16);
   if (Number.isNaN(raw)) return null;
   return raw * p.f + p.o;
+}
+
+// Odpoveď na 17FF00 ("LL57NN" + 3 bajty na chybu: 2 bajty kód, 1 bajt stav) -> zoznam chýb
+function decodeDtcs(resp) {
+  const out = [];
+  if (!resp || resp.substring(2, 4) !== '57') return out;
+  const n = parseInt(resp.substring(4, 6), 16);
+  for (let i = 0; i < n; i++) {
+    const raw = resp.substring(6 + i * 6, 10 + i * 6), st = resp.substring(10 + i * 6, 12 + i * 6);
+    if (raw.length < 4) break;
+    const hi = parseInt(raw[0], 16);
+    const code = 'PCBU'[hi >> 2] + (hi & 3) + raw.substring(1);
+    out.push({ raw, code, status: st, text: (typeof DTC_TXT !== 'undefined' && DTC_TXT[raw]) || 'neznámy kód' });
+  }
+  return out;
 }
 
 // Prevedie text odpovede ELM327 (jeden alebo viac rámcov) na "LL" + hex bajty.

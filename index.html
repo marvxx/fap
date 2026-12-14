@@ -74,6 +74,11 @@
       </div>
     </div>
 
+    <div class="card" id="dtcCard" hidden>
+      <h3>Chyby v pamäti motora</h3>
+      <div id="dtcList"></div>
+    </div>
+
     <div class="card">
       <h3>Teplota a tlak na FAP</h3>
       <p class="muted">Pre tvoju jednotku (DCM3.5) ich zatiaľ nepoznáme – nemala ich ani FAPlite. Rovnako ešte nevieme spoľahlivo „km od poslednej regenerácie“. Nájdeme ich v záložke <b>Prieskum</b> pri jazde – potom sa objavia tu, aj so stavom „regenerácia beží“.</p>
@@ -91,7 +96,7 @@
     <div class="card">
       <h3>Hľadanie skrytých hodnôt</h3>
       <p class="muted">1) Daj <b>Skenovať</b> – zistí, ktoré bloky dát motor posiela.<br>
-      2) Daj <b>Sledovať</b> – zobrazí každý bajt. Oranžové sa menia, vidíš rozsah min–max.<br>
+      2) Daj <b>Sledovať</b> – zobrazí každý bajt. Oranžové sa menia, vidíš rozsah min–max. Prečiarknuté už poznáme (otáčky, aditívum…), hľadáme medzi ostatnými.<br>
       3) Zapni <b>Nahrávať</b>, choď sa prejsť (najlepšie aj počas regenerácie) a záznam mi pošli.</p>
       <div class="btns">
         <button id="btnScan">Skenovať 21C0–21FF</button>
@@ -116,6 +121,7 @@
   </section>
 </main>
 
+<script src="js/dtc.js"></script>
 <script src="js/ecu.js"></script>
 <script src="js/elm.js"></script>
 <script src="js/app.js"></script>

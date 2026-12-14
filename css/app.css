@@ -59,6 +59,12 @@ code { font: 12px ui-monospace, Menlo, monospace; color: var(--txt); }
 .byte i { display: block; color: #555c66; font-style: normal; font-size: 9px; }
 .byte b { display: block; font-size: 13px; }
 .byte span { color: var(--mut); }
+.byte.known { opacity: .45; }
+.byte.known b { text-decoration: line-through; }
+.dtc { display: grid; grid-template-columns: 64px 1fr; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.dtc:first-child { border-top: 0; }
+.dtc b { color: var(--warn); font-family: ui-monospace, Menlo, monospace; }
+.dtc small { grid-column: 2; color: var(--mut); }
 .byte em { display: block; font-style: normal; font-size: 9px; color: var(--warn); }
 .byte.chg { background: #2b2410; outline: 1px solid #5c4614; }
 @media (min-width: 700px) { body { max-width: 640px; margin: 0 auto; } }
