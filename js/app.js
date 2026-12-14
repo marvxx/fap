@@ -126,7 +126,21 @@ async function initElm() {
   state.blocksOk = await unlockBlocks();
   state.ecuId = r.payload;
   $('#ecuId').textContent = r.payload.startsWith('61FE') ? r.payload.substring(4, 40) : '';
+  await checkCal(r);
   setStatus(elm.demo ? 'Ukážkový režim – vymyslené dáta' : 'Pripojené k motoru', 'ok');
+}
+
+// Over, že ide o variantu DCM35v2 (iná varianta = iné pozície parametrov, hodnoty by boli nezmyselné)
+async function checkCal(r) {
+  let fe = r.payload.startsWith('61FE') ? r.resp : null, x80 = null;
+  if (!fe) { const a = normalizeResponse(await cmd('21FE', 3000)); if (a.ok && !a.negative) fe = a.resp; }
+  let cal = calFrom(fe, null);
+  if (!cal) { const b = normalizeResponse(await cmd('2180', 3000)); if (b.ok && !b.negative) x80 = b.resp; cal = calFrom(fe, x80); }
+  state.cal = cal;
+  const t = cal ? `kalibrácia ${cal.hex}` + (cal.v2 ? ' · DCM35v2 ✓' : ' · NIE JE DCM35v2') : 'kalibrácia neznáma';
+  addLog('i', 'Riadiaca jednotka: ' + t);
+  $('#ecuCal').textContent = t;
+  if (cal && !cal.v2) flash('Pozor: riadiaca jednotka nie je varianta DCM35v2 – niektoré hodnoty môžu byť nesprávne. Pošli mi Denník.');
 }
 
 // Motor po pripojení cez CAN dáva len bloky 21D1–21D9; FAPlite čítala 21C9–21CD.
