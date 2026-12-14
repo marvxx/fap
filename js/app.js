@@ -430,10 +430,42 @@ function trackRegen() {
     curRegen.tMax = Math.max(curRegen.tMax, v.fapTemp || 0); curRegen.dpMax = Math.max(curRegen.dpMax, v.dp || 0);
     curRegen.prevKm = v.lastRegen; curRegen.avgKm = v.avgRegen;
     if (save) localStorage.setItem('fapCurRegen', JSON.stringify(curRegen));
-    if (v.regenOn === 0) { regens.unshift(curRegen); regens = regens.slice(0, 50); if (save) { localStorage.setItem('fapRegens', JSON.stringify(regens)); localStorage.removeItem('fapCurRegen'); } addLog('i', 'Regenerácia skončila'); curRegen = null; }
+    if (v.regenOn === 0) { regens.unshift(curRegen); regens = regens.slice(0, 200); if (save) { localStorage.setItem('fapRegens', JSON.stringify(regens)); localStorage.removeItem('fapCurRegen'); } addLog('i', 'Regenerácia skončila'); curRegen = null; }
   }
 }
+// Dlhodobá história: 1 záznam za minútu jazdy [čas, km s FAP, teplota priemer, teplota max, ΔP priemer, sadze, regen]
+let longH = []; try { longH = JSON.parse(localStorage.getItem('fapLong') || '[]'); } catch {}
+let bucket = null;
+function trackLong(v, now, save) {
+  if (v.fapTemp == null) return;
+  if (!bucket) bucket = { t: now, n: 0, ts: 0, tm: 0, ds: 0, dn: 0, rg: 0 };
+  bucket.n++; bucket.ts += v.fapTemp; bucket.tm = Math.max(bucket.tm, v.fapTemp);
+  if (v.dp != null) { bucket.ds += v.dp; bucket.dn++; }
+  if (v.regenOn === 1) bucket.rg = 1;
+  if (now - bucket.t < (elm.demo ? 5000 : 60000)) return;
+  longH.push([now, v.fapKm == null ? null : Math.round(v.fapKm * 10) / 10, Math.round(bucket.ts / bucket.n), Math.round(bucket.tm),
+    bucket.dn ? Math.round(bucket.ds / bucket.dn) : null, v.sootG == null ? null : Math.round(v.sootG * 100) / 100, bucket.rg]);
+  bucket = null;
+  if (longH.length > 60000) longH.splice(0, longH.length - 60000); // ~1000 hodín jazdy
+  if (save) try { localStorage.setItem('fapLong', JSON.stringify(longH)); } catch {}
+}
+// Regenerácie, ktoré prebehli bez appky: riadiaca jednotka hlási, pred koľkými km bola posledná.
+function trackOffline(v, now, save) {
+  if (v.fapKm == null || v.lastRegen == null || !save) return;
+  const at = Math.round(v.fapKm - v.lastRegen);
+  const prev = +localStorage.getItem('fapRegenAt');
+  if (!prev || at < prev - 50) { localStorage.setItem('fapRegenAt', at); return; } // prvé pripojenie alebo vyčistený filter
+  if (at - prev <= 5) return;
+  const recent = curRegen || (regens[0] && regens[0].end && now - regens[0].end < 15 * 60000);
+  if (!recent) {
+    regens.unshift({ offline: true, atKm: at, found: now, avgKm: v.avgRegen });
+    regens = regens.slice(0, 200); localStorage.setItem('fapRegens', JSON.stringify(regens));
+    addLog('i', `Zistená regenerácia mimo appky pri ${at} km s FAP`);
+  }
+  localStorage.setItem('fapRegenAt', at);
+}
 function trackSample(v, now, save) {
+  trackLong(v, now, save); trackOffline(v, now, save);
   if (now - lastHist < (elm.demo ? 1000 : 5000) || v.fapTemp == null) return;
   lastHist = now;
   hist.push([now, Math.round(v.fapTemp), v.dp == null ? null : Math.round(v.dp), v.regenOn === 1 ? 1 : 0]);
@@ -442,7 +474,42 @@ function trackSample(v, now, save) {
 }
 try { const c = JSON.parse(localStorage.getItem('fapCurRegen') || 'null'); if (c && Date.now() - c.end < 10 * 60000) curRegen = c; } catch {}
 
+let chartMode = 'live';
+document.querySelectorAll('#chartMode button').forEach(b => b.onclick = () => {
+  chartMode = b.dataset.m; document.querySelectorAll('#chartMode button').forEach(x => x.classList.toggle('on', x === b)); renderChart();
+});
 function renderChart() {
+  if (chartMode === 'live') {
+    $('#chartLegend').innerHTML = '<span class="lt">teplota FAP (°C)</span><span class="ld">tlakový rozdiel (mbar)</span><span class="lr">regenerácia</span>';
+    $('#chartNote').textContent = 'Posledných max. 60 min, záznam každých 5 s.';
+    return renderLive();
+  }
+  renderLong();
+}
+// Dlhodobý graf: os X = km s FAP (státie sa nepočíta), teplota max a sadze
+function renderLong() {
+  $('#chartLegend').innerHTML = '<span class="lt">teplota FAP max (°C)</span><span class="ls">sadze (g/l)</span><span class="lr">regenerácia</span>';
+  const pts = longH.filter(h => h[1] != null);
+  if (pts.length < 2) { $('#chart').innerHTML = '<p class="muted small">Dlhodobý graf sa naplní po prvých minútach jazdy s pripojenou appkou.</p>'; $('#chartNote').textContent = ''; return; }
+  // súvislá os km (po vyčistení filtra km začnú od nuly – pokračujeme ďalej)
+  let off = 0; const xs = [pts[0][1]];
+  for (let i = 1; i < pts.length; i++) { if (pts[i][1] < pts[i - 1][1] - 1) off += pts[i - 1][1] - pts[i][1]; xs.push(pts[i][1] + off); }
+  const xMax = xs[xs.length - 1], range = chartMode === 'all' ? Math.max(1, xMax - xs[0]) : +chartMode, x0 = xMax - range;
+  const W = 340, H = 170, L = 30, R = 30, T = 8, B = 18;
+  const x = k => L + (k - x0) / range * (W - L - R);
+  const yT = c => T + (1 - Math.min(c, 700) / 700) * (H - T - B), yS = g => T + (1 - Math.min(g, 6) / 6) * (H - T - B);
+  let g = '';
+  for (const c of [0, 200, 400, 600]) g += `<line x1="${L}" x2="${W - R}" y1="${yT(c)}" y2="${yT(c)}" stroke="#262a31"/><text x="${L - 4}" y="${yT(c) + 3}" text-anchor="end" fill="#f5a524" font-size="9">${c}</text>`;
+  for (const v of [0, 2, 4, 6]) g += `<text x="${W - R + 4}" y="${yS(v) + 3}" fill="#3ccf8e" font-size="9">${v}</text>`;
+  for (let i = 0; i <= 4; i++) { const k = x0 + range * i / 4; g += `<text x="${x(k)}" y="${H - 4}" text-anchor="middle" fill="#8a919c" font-size="9">${Math.round(k - (off && k > pts[pts.length - 1][1] ? off : 0)).toLocaleString('sk-SK')}${i === 4 ? ' km' : ''}</text>`; }
+  for (let i = 0; i < pts.length; i++) if (pts[i][6] && xs[i] >= x0) { const a = x(xs[i]), b = x(i + 1 < xs.length ? xs[i + 1] : xs[i] + range / 300); g += `<rect x="${a}" y="${T}" width="${Math.max(1.5, b - a)}" height="${H - T - B}" fill="rgba(239,79,79,.25)"/>`; }
+  const line = (f, col) => { let d = '', pen = false; for (let i = 0; i < pts.length; i++) { const val = f(pts[i]); if (val == null || xs[i] < x0) { pen = false; continue; } d += (pen ? 'L' : 'M') + x(xs[i]).toFixed(1) + ',' + val.toFixed(1); pen = true; } return d ? `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linejoin="round"/>` : ''; };
+  g += line(h => yT(h[3]), '#f5a524') + line(h => h[5] == null ? null : yS(h[5]), '#3ccf8e');
+  $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+  const days = Math.max(1, Math.round((pts[pts.length - 1][0] - pts[0][0]) / 86400000));
+  $('#chartNote').textContent = `Os = km s FAP (státie sa nepočíta). Uložené: ${pts.length} min jazdy za ${days} ${days === 1 ? 'deň' : 'dní'}.`;
+}
+function renderLive() {
   const now = Date.now(), span = hist.length ? now - hist[0][0] : 0;
   const WIN = Math.min(HIST_MS, Math.max(10, Math.ceil(span / 300000) * 5) * 60000); // 10–60 min podľa dĺžky dát
   const W = 340, H = 170, L = 30, R = 30, T = 8, B = 18, t0 = now - WIN;
@@ -461,6 +528,7 @@ function renderChart() {
 function renderRegens() {
   const fmtD = ms => { const m = Math.round(ms / 60000); return m < 1 ? '< 1 min' : m + ' min'; };
   const row = (r, live) => {
+    if (r.offline) return `<div class="rg"><b>Regenerácia bez appky · pri ${Math.round(r.atKm).toLocaleString('sk-SK')} km s FAP</b><small>zistené ${new Date(r.found).toLocaleDateString('sk-SK')} z údajov riadiacej jednotky – teplotu a dĺžku nepoznáme</small></div>`;
     const d = new Date(r.start);
     const km = r.km1 != null && r.km0 != null ? Math.round(r.km1 - r.km0) : null;
     const soot = r.soot0 != null && r.soot1 != null ? `sadze ${r.soot0.toFixed(2)} → ${r.soot1.toFixed(2)} g/l · ` : '';

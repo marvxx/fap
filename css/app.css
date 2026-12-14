@@ -83,3 +83,7 @@ button.danger { border-color: #5a2a2a; color: #ff8a8a; }
 .legend .lt::before { background: var(--warn); } .legend .ld::before { background: var(--acc); } .legend .lr::before { background: rgba(239,79,79,.25); }
 .rg { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; } .rg:last-child { border: 0; }
 .rg b { display: block; } .rg small { color: var(--mut); }
+.seg { display: flex; gap: 4px; background: #111418; border-radius: 9px; padding: 3px; margin: 6px 0 8px; }
+.seg button { flex: 1; padding: 6px 0; font-size: 13px; background: none; border: 0; color: var(--mut); }
+.seg button.on { background: #262b33; color: var(--txt); }
+.legend .ls::before { background: var(--ok); }

@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=20">
+<link rel="stylesheet" href="css/app.css?v=21">
 </head>
 <body>
 <header>
@@ -103,15 +103,19 @@
     </div>
 
     <div class="card">
-      <h3>Teplota a tlak na FAP <small class="muted">až 60 min dozadu</small></h3>
+      <h3>Graf FAP</h3>
+      <div class="seg" id="chartMode">
+        <button data-m="live" class="on">Jazda</button><button data-m="100">100 km</button><button data-m="1000">1000 km</button><button data-m="all">Celé</button>
+      </div>
       <div id="chart" class="chart"></div>
-      <div class="legend"><span class="lt">teplota FAP (°C)</span><span class="ld">tlakový rozdiel (mbar)</span><span class="lr">regenerácia</span></div>
+      <div class="legend" id="chartLegend"></div>
+      <p id="chartNote" class="muted small"></p>
     </div>
 
     <div class="card">
       <h3>História regenerácií</h3>
       <div id="regenHist" class="list"></div>
-      <p class="muted small">Zapisuje sa každá regenerácia, počas ktorej bola appka pripojená. Údaje „pred X km“ a „priemer“ hlási riadiaca jednotka sama.</p>
+      <p class="muted small">Regenerácie počas pripojenia sa zapíšu podrobne (teplota, dĺžka). Tie, ktoré prebehli bez appky, sa zistia pri ďalšom pripojení z údaja riadiacej jednotky „posledná pred X km“ – vtedy poznáme len pri koľkých km boli.</p>
     </div>
 
     <div class="card"><h3>Všetky údaje o FAP</h3><div id="list-fap" class="list"></div></div>
@@ -177,9 +181,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=20"></script>
-<script src="js/ecu.js?v=20"></script>
-<script src="js/elm.js?v=20"></script>
-<script src="js/app.js?v=20"></script>
+<script src="js/dtc.js?v=21"></script>
+<script src="js/ecu.js?v=21"></script>
+<script src="js/elm.js?v=21"></script>
+<script src="js/app.js?v=21"></script>
 </body>
 </html>
