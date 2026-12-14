@@ -23,6 +23,9 @@ const ECU = {
     { id: 'atmo',   g: 'eng', cmd: '21CA', s: 26, e: 30, f: 1,    o: 0,   unit: 'mbar', label: 'Atmosférický tlak' },
     { id: 'egrReq', g: 'eng', cmd: '21CA', s: 46, e: 48, f: 1,    o: 0,   unit: '%',    label: 'EGR – požadovaná', max: 100 },
     { id: 'egrPos', g: 'eng', cmd: '21CA', s: 48, e: 50, f: 1,    o: 0,   unit: '%',    label: 'EGR – skutočná', max: 100 },
+    { id: 'load',   g: 'eng', cmd: 'OBD',  s: 0,  e: 0,  f: 1,    o: 0,   unit: '%',    label: 'Zaťaženie motora (OBD2)' },
+    { id: 'iat',    g: 'eng', cmd: 'OBD',  s: 0,  e: 0,  f: 1,    o: 0,   unit: '°C',   label: 'Teplota nasávaného vzduchu (OBD2)' },
+    { id: 'maf',    g: 'eng', cmd: 'OBD',  s: 0,  e: 0,  f: 0.01, o: 0,   unit: 'g/s',  label: 'Prietok vzduchu (OBD2)' },
     { id: 'gear',   g: 'eng', cmd: '21CC', s: 25, e: 26, f: 1,    o: 0,   unit: '',     label: 'Zaradený prevodový stupeň' }, // z FAPlite DCM35v2, overiť
     { id: 'inj1',   g: 'eng', cmd: '21C9', s: 70, e: 74, f: 0.01, o: 0,   unit: 'ms',   label: 'Vstrek – valec 1' },
     // --- ostatné ---

@@ -120,6 +120,9 @@ function demoBuild(cmd) {
   if (cmd === '0100') return '41 00 98 3B 80 13';
   if (cmd === '0120') return '41 20 80 01 80 00';
   if (cmd === '012C') return '41 2C 4D';
+  if (cmd === '010C') return '410C' + hx(rpm * 4, 2);
+  if (cmd === '010D') return '410D' + hx(speed, 1);
+  if (cmd === '0105') return '4105' + hx(coolant + 40, 1);
   if (/^21[0-9A-F]{2}$/.test(cmd)) { const id = parseInt(cmd.substr(2), 16); return id >= 0xC0 && id < 0xD8 ? frame(cmd.substr(2), 12, put => put(0, hx(id + Math.random() * 3, 1))) : '7F2112'; }
   return 'NO DATA';
 }

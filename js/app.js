@@ -101,7 +101,7 @@ async function initElm() {
       ? 'Auto odpovedá na bežné OBD2, ale motor nie na diagnostiku PSA. Pošli screenshot záložky Denník.'
       : 'Auto neodpovedá vôbec (' + (o2.err || o.err) + '). Naštartuj motor, skontroluj, či je adaptér zasunutý až na doraz, a či iná aplikácia (Car Scanner) nie je pripojená k adaptéru.');
   }
-  await unlockBlocks();
+  state.blocksOk = await unlockBlocks();
   state.ecuId = r.payload;
   $('#ecuId').textContent = r.payload.startsWith('61FE') ? r.payload.substring(4, 40) : '';
   setStatus(elm.demo ? 'Ukážkový režim – vymyslené dáta' : 'Pripojené k motoru', 'ok');
@@ -134,6 +134,23 @@ async function unlockBlocks() {
   return false;
 }
 
+// Záloha: štandardné OBD2 (mode 01) – otáčky, rýchlosť, teploty… keď bloky PSA nejdú
+const OBD_PIDS = [
+  ['0C', b => (b[0] * 256 + b[1]) / 4, 'rpm'], ['0D', b => b[0], 'speed'], ['05', b => b[0] - 40, 'coolant'],
+  ['0B', b => b[0] * 10, 'boost'], ['04', b => b[0] * 100 / 255, 'load'], ['0F', b => b[0] - 40, 'iat'],
+  ['10', b => (b[0] * 256 + b[1]) / 100, 'maf'], ['11', b => b[0] * 100 / 255, 'pedal'],
+];
+async function obdPoll() {
+  await cmd('ATSH7DF'); await cmd('ATCRA7E8');
+  for (const [pid, f, id] of OBD_PIDS) {
+    if (!state.running) break;
+    const r = normalizeResponse(await cmd('01' + pid)); noteResult(r);
+    const i = r.ok ? r.payload.indexOf('41' + pid) : -1;
+    if (i >= 0) { const b = (r.payload.substring(i + 4).match(/../g) || []).map(x => parseInt(x, 16)); state.values[id] = f(b); state.lastSeen = Date.now(); }
+  }
+  await cmd('ATSH' + ECU.header); await cmd(state.autoRx ? 'ATAR' : 'ATCRA' + ECU.response);
+}
+
 // ---------- čítanie dát ----------
 let fails = 0;
 function noteResult(r) { if (r.ok) fails = 0; else fails++; }
@@ -153,7 +170,8 @@ async function pollLoop() {
     if (fails >= 6) await recover();
     if (state.session && Date.now() - lastTester > 2000) { await cmd('3E'); lastTester = Date.now(); }
     if (state.explore && state.explore.ids.length) { await exploreTick(); continue; }
-    for (const b of ECU.blocks) {
+    if (!state.blocksOk) await obdPoll();
+    else for (const b of ECU.blocks) {
       if (!state.running) return;
       const r = normalizeResponse(await cmd(b)); noteResult(r);
       if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = Date.now(); }
