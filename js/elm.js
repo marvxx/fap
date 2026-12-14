@@ -1,0 +1,122 @@
+// Komunikácia s ELM327 adaptérom cez Bluetooth Low Energy (Web Bluetooth).
+// Vgate iCar Pro BLE a podobné adaptéry používajú jednu z týchto služieb.
+const BLE_SERVICES = [
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2', // Vgate iCar Pro BLE
+  '0000fff0-0000-1000-8000-00805f9b34fb',
+  '0000ffe0-0000-1000-8000-00805f9b34fb',
+  '000018f0-0000-1000-8000-00805f9b34fb',
+  '0000beef-0000-1000-8000-00805f9b34fb',
+];
+
+class Elm {
+  constructor(log) {
+    this.log = log || (() => {});
+    this.buf = '';
+    this.waiter = null;
+    this.queue = Promise.resolve();
+    this.device = null;
+    this.demo = false;
+  }
+
+  get supported() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
+
+  async connect() {
+    this.device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
+    this.device.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect());
+    const server = await this.device.gatt.connect();
+    let notify = null, write = null;
+    for (const uuid of BLE_SERVICES) {
+      let svc;
+      try { svc = await server.getPrimaryService(uuid); } catch { continue; }
+      const chars = await svc.getCharacteristics();
+      for (const c of chars) {
+        if (!notify && (c.properties.notify || c.properties.indicate)) notify = c;
+        if (!write && (c.properties.write || c.properties.writeWithoutResponse)) write = c;
+      }
+      if (notify && write) { this.log(`BLE služba ${uuid.substring(0, 8)}`); break; }
+      notify = write = null;
+    }
+    if (!notify || !write) throw new Error('Adaptér nemá známu BLE službu. Je to BLE verzia Vgate?');
+    this.notifyChar = notify; this.writeChar = write;
+    await notify.startNotifications();
+    notify.addEventListener('characteristicvaluechanged', e => this.onData(new TextDecoder().decode(e.target.value)));
+    return this.device.name || 'adaptér';
+  }
+
+  disconnect() { try { this.device && this.device.gatt.disconnect(); } catch {} }
+
+  onData(txt) {
+    this.buf += txt;
+    if (this.buf.includes('>') && this.waiter) {
+      const out = this.buf; this.buf = '';
+      const w = this.waiter; this.waiter = null; w(out);
+    }
+  }
+
+  async writeRaw(str) {
+    const bytes = new TextEncoder().encode(str);
+    for (let i = 0; i < bytes.length; i += 20) {
+      const chunk = bytes.slice(i, i + 20);
+      if (this.writeChar.properties.writeWithoutResponse) await this.writeChar.writeValueWithoutResponse(chunk);
+      else await this.writeChar.writeValue(chunk);
+    }
+  }
+
+  // Pošle príkaz a počká na odpoveď (znak '>'). Príkazy idú v poradí jeden po druhom.
+  send(cmd, timeout = 3000) {
+    const job = this.queue.then(() => this.demo ? demoReply(cmd) : this._send(cmd, timeout));
+    this.queue = job.catch(() => {});
+    return job;
+  }
+
+  _send(cmd, timeout) {
+    return new Promise((resolve) => {
+      this.buf = '';
+      const t = setTimeout(() => { this.waiter = null; resolve('TIMEOUT'); }, timeout);
+      this.waiter = (out) => { clearTimeout(t); resolve(out.replace(/>/g, '').trim()); };
+      this.writeRaw(cmd + '\r').catch(e => { clearTimeout(t); this.waiter = null; resolve('ERROR ' + e.message); });
+    });
+  }
+}
+
+// ---------- Ukážkový režim (bez auta) ----------
+const demoState = { t0: Date.now(), fapKm: 412, soot: 38 };
+function hx(v, bytes) { v = Math.max(0, Math.round(v)); return v.toString(16).toUpperCase().padStart(bytes * 2, '0').slice(-bytes * 2); }
+function demoReply(cmd) {
+  return new Promise(res => setTimeout(() => res(demoBuild(cmd)), 60 + Math.random() * 60));
+}
+function demoBuild(cmd) {
+  cmd = cmd.toUpperCase();
+  if (cmd.startsWith('AT')) return cmd === 'ATZ' ? 'ELM327 v2.3' : cmd === 'ATRV' ? '14.1V' : 'OK';
+  const s = (Date.now() - demoState.t0) / 1000;
+  const rpm = 1600 + 700 * Math.sin(s / 7) + 200 * Math.sin(s / 1.3);
+  const speed = 70 + 25 * Math.sin(s / 11);
+  const coolant = Math.min(90, 40 + s * 0.8);
+  // rámec s n bajtmi dát (bez 61 xx), naplnený nulami
+  const frame = (id, n, put) => {
+    const d = new Array(n).fill('00');
+    put((i, hex) => { for (let k = 0; k < hex.length / 2; k++) d[i + k] = hex.substr(k * 2, 2); });
+    const p = '61' + id + d.join('');
+    if (p.length / 2 <= 7) return p;
+    let out = (p.length / 2).toString(16).toUpperCase().padStart(3, '0') + '\r';
+    out += '0:' + p.substr(0, 12) + '\r';
+    let rest = p.substr(12), n2 = 1;
+    while (rest.length) { out += (n2 % 16).toString(16).toUpperCase() + ':' + rest.substr(0, 14) + '\r'; rest = rest.substr(14); n2++; }
+    return out.trim();
+  };
+  // index v "LL61CBdd..." -> bajt dát: (index-6)/2
+  const at = idx => (idx - 6) / 2;
+  if (cmd === '21FE') return frame('FE', 24, put => put(0, '0101'));
+  if (cmd === '21C9') return frame('C9', 36, put => { put(at(6), hx(rpm, 2)); put(at(10), hx(speed, 1)); put(at(12), hx(25 + 15 * Math.sin(s / 3), 1)); put(at(70), hx(45 + 10 * Math.sin(s), 2)); });
+  if (cmd === '21CA') return frame('CA', 24, put => { put(at(22), hx(1000 + rpm * 0.45, 2)); put(at(26), hx(985, 2)); put(at(46), hx(30, 1)); put(at(48), hx(28, 1)); });
+  if (cmd === '21CB') {
+    demoState.fapKm += 0.02; demoState.soot = Math.min(99, 38 + (demoState.fapKm - 412) * 0.08);
+    return frame('CB', 38, put => { put(at(28), hx(demoState.soot, 1)); put(at(30), hx(118400, 3)); put(at(40), hx(5000, 2)); put(at(44), hx(2650, 2)); put(at(74), hx(demoState.fapKm, 3)); });
+  }
+  if (cmd === '21CC') return frame('CC', 18, put => { put(at(36), hx(141, 1)); });
+  if (cmd === '21CD') return frame('CD', 14, put => { put(at(12), hx(coolant + 50, 1)); put(at(16), hx(coolant > 85 ? 40 : 0, 1)); put(at(24), hx(120, 2)); put(at(28), hx(3, 1)); });
+  if (cmd === '17FF00') return '57 00'.replace(' ', '');
+  if (cmd === '3E00') return '7E00';
+  if (/^21[0-9A-F]{2}$/.test(cmd)) { const id = parseInt(cmd.substr(2), 16); return id >= 0xC0 && id < 0xD8 ? frame(cmd.substr(2), 12, put => put(0, hx(id + Math.random() * 3, 1))) : '7F2112'; }
+  return 'NO DATA';
+}
