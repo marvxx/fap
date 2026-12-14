@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=12">
+<link rel="stylesheet" href="css/app.css?v=13">
 </head>
 <body>
 <header>
@@ -46,13 +46,39 @@
         <circle cx="60" cy="60" r="50" id="gaugeArc" class="arc"/>
       </svg>
       <div class="gauge-txt">
-        <div class="big"><span id="sootVal">–</span><small>%</small></div>
-        <div class="lbl">zanesenie filtra · neoverené</div>
-        <div id="sootTxt" class="state">čakám na dáta</div>
+        <div class="big"><span id="tempVal">–</span><small>°C</small></div>
+        <div class="lbl">teplota FAP</div>
+        <div id="tempTxt" class="state">čakám na dáta</div>
       </div>
     </div>
 
+    <div class="card regenbox" id="regenBox">
+      <h3>Regenerácia</h3>
+      <p id="regenTxt" class="regen">čakám na dáta</p>
+      <p id="regenEgr" class="muted small"></p>
+    </div>
+
     <div class="grid2">
+      <div class="card">
+        <div class="lbl">Sadze vo filtri</div>
+        <div class="num"><span id="sootG">–</span> <small>g/l</small></div>
+        <div class="bar"><i id="sootBar"></i></div>
+      </div>
+      <div class="card">
+        <div class="lbl">Tlakový rozdiel na FAP</div>
+        <div class="num"><span id="dp">–</span> <small>mbar</small></div>
+        <div class="hint">rastie s otáčkami a zanesením</div>
+      </div>
+      <div class="card">
+        <div class="lbl">Posledná regenerácia</div>
+        <div class="num"><span id="lastRegen">–</span> <small>km dozadu</small></div>
+        <div class="hint">priemer 10 posledných: <b id="avgRegen">–</b> km</div>
+      </div>
+      <div class="card">
+        <div class="lbl">Zanesenie popolom</div>
+        <div class="num"><span id="ash">–</span> <small>%</small></div>
+        <div class="hint">usadeniny <b id="deposit">–</b> g · trvalé, odstráni len čistenie</div>
+      </div>
       <div class="card">
         <div class="lbl">Najazdené s FAP</div>
         <div class="num"><span id="fapKm">–</span> <small>km</small></div>
@@ -79,16 +105,7 @@
       <div id="dtcList"></div>
     </div>
 
-    <div class="card">
-      <h3>Regenerácia <small class="muted">odhad podľa EGR</small></h3>
-      <p id="regenTxt" class="regen">čakám na dáta</p>
-      <p class="muted small">Počas regenerácie motor drží ventil EGR zatvorený aj pri bežnej jazde. Ak to trvá vyše minúty, regenerácia pravdepodobne beží. Je to len odhad, kým nenájdeme teplotu FAP.</p>
-    </div>
-
-    <div class="card">
-      <h3>Teplota a tlak na FAP</h3>
-      <p class="muted">Pre tvoju jednotku (DCM3.5) ich zatiaľ nepoznáme – nemala ich ani FAPlite. Rovnako ešte nevieme spoľahlivo „km od poslednej regenerácie“. Nájdeme ich v záložke <b>Prieskum</b> pri jazde – potom sa objavia tu, aj so stavom „regenerácia beží“.</p>
-    </div>
+    <div class="card"><h3>Všetky údaje o FAP</h3><div id="list-fap" class="list"></div></div>
 
     <p id="seen" class="muted center"></p>
   </section>
@@ -128,9 +145,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=12"></script>
-<script src="js/ecu.js?v=12"></script>
-<script src="js/elm.js?v=12"></script>
-<script src="js/app.js?v=12"></script>
+<script src="js/dtc.js?v=13"></script>
+<script src="js/ecu.js?v=13"></script>
+<script src="js/elm.js?v=13"></script>
+<script src="js/app.js?v=13"></script>
 </body>
 </html>

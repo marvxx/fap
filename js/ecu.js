@@ -1,5 +1,6 @@
 // Parametre riadiacej jednotky Delphi DCM3.5 (PSA 2.0 HDi DW10C), varianta "DCM35v2".
-// Adresy a prepočty zistené z FAPlite + overiť na aute.
+// Adresy a prepočty z plnej verzie FAP 1.62 (com.fap.c.fap), tabuľka DCM35v2; km/aditívum/životnosť overené na aute.
+// m = bitová maska (indikátor: 1 ak (hodnota & m) != 0).
 // Index s/e = pozícia v hex reťazci "LL" + odpoveď (LL = dĺžka v bajtoch, potom "61C9...").
 // Hodnota = hex(s..e) * f + o
 const ECU = {
@@ -8,33 +9,60 @@ const ECU = {
   response: '688',     // odpoveď z motora
   blocks: ['21C9', '21CA', '21CB', '21CC', '21CD'],
   params: [
-    // --- FAP / DPF ---
-    { id: 'soot',   g: 'fap', cmd: '21CB', s: 28, e: 30, f: 1, o: 0, unit: '%',  label: 'Zanesenie FAP (sadze)', note: 'NEOVERENÉ – len z tabuľky DCM35 v1', max: 100 },
-    { id: 'fapKm',  g: 'fap', cmd: '21CB', s: 74, e: 80, f: 1, o: 0, unit: 'km', label: 'Najazdené s FAP (od výmeny/vyčistenia)' }, // overené: 8104→8504 km (aug–sep 2026)
-    { id: 'fapLife',g: 'fap', cmd: '21CB', s: 30, e: 36, f: 1, o: 0, unit: 'km', label: 'FAP – odhad zostávajúcej životnosti' }, // overené: ~212–215 tis. km
-    { id: 'addNow', g: 'fap', cmd: '21CB', s: 44, e: 48, f: 1, o: 0, unit: 'mL', label: 'Aditívum v nádržke' }, // overené: 1266 → 1262 mL
-    { id: 'addCap', g: 'fap', cmd: '21CB', s: 40, e: 44, f: 1, o: 0, unit: 'mL', label: 'Objem nádržky aditíva' }, // overené: 1350 mL
+    // --- FAP / DPF (plná verzia FAP 1.62, tabuľka DCM35v2) ---
+    { id: 'fapTemp',  g: 'fap', cmd: '21CB', s: 56, e: 60, f: 1,     o: 0, unit: '°C',   label: 'Teplota FAP', max: 700 },
+    { id: 'dp',       g: 'fap', cmd: '21CB', s: 36, e: 40, f: 1,     o: 0, unit: 'mbar', label: 'Tlakový rozdiel na FAP', max: 150 },
+    { id: 'sootG',    g: 'fap', cmd: '21CB', s: 24, e: 28, f: 0.001, o: 0, unit: 'g/l',  label: 'Sadze vo FAP', max: 6 },
+    { id: 'ash',      g: 'fap', cmd: '21CB', s: 28, e: 30, f: 1,     o: 0, unit: '%',    label: 'Zanesenie popolom', max: 100 },
+    { id: 'deposit',  g: 'fap', cmd: '21CB', s: 48, e: 52, f: 1,     o: 0, unit: 'g',    label: 'Usadeniny vo FAP' },
+    { id: 'lastRegen',g: 'fap', cmd: '21CB', s: 62, e: 66, f: 1,     o: 0, unit: 'km',   label: 'Posledná regenerácia pred' },
+    { id: 'avgRegen', g: 'fap', cmd: '21CB', s: 66, e: 70, f: 1,     o: 0, unit: 'km',   label: 'Priemer posledných 10 regenerácií' },
+    { id: 'regenOn',  g: 'fap', cmd: '21CB', s: 61, e: 62, f: 1,     o: 0, m: 4, unit: '', label: 'Regenerácia beží' },
+    { id: 'equipOn',  g: 'fap', cmd: '21CB', s: 61, e: 62, f: 1,     o: 0, m: 8, unit: '', label: 'Spotrebiče zapnuté pre regeneráciu' },
+    { id: 'fapKm',    g: 'fap', cmd: '21CB', s: 74, e: 80, f: 1,     o: 0, unit: 'km',   label: 'Najazdené s FAP (od výmeny/vyčistenia)' }, // overené
+    { id: 'fapLife',  g: 'fap', cmd: '21CB', s: 30, e: 36, f: 1,     o: 0, unit: 'km',   label: 'FAP – odhad zostávajúcej životnosti' },    // overené
+    { id: 'addNow',   g: 'fap', cmd: '21CB', s: 44, e: 48, f: 1,     o: 0, unit: 'mL',   label: 'Aditívum v nádržke' },                     // overené
+    { id: 'addCap',   g: 'fap', cmd: '21CB', s: 40, e: 44, f: 1,     o: 0, unit: 'mL',   label: 'Objem nádržky aditíva' },                  // overené
     // --- motor ---
-    { id: 'rpm',    g: 'eng', cmd: '21C9', s: 6,  e: 10, f: 1,    o: 0,   unit: 'ot/min', label: 'Otáčky', max: 5000 },
-    { id: 'speed',  g: 'eng', cmd: '21C9', s: 10, e: 12, f: 1,    o: 0,   unit: 'km/h', label: 'Rýchlosť', max: 200 },
-    { id: 'pedal',  g: 'eng', cmd: '21C9', s: 12, e: 14, f: 1,    o: 0,   unit: '%',    label: 'Plynový pedál', max: 100 },
-    { id: 'coolant',g: 'eng', cmd: '21CD', s: 12, e: 14, f: 1,    o: -50, unit: '°C',   label: 'Chladiaca kvapalina', max: 120 },
-    { id: 'boost',  g: 'eng', cmd: '21CA', s: 22, e: 26, f: 1,    o: 0,   unit: 'mbar', label: 'Plniaci tlak (turbo)', max: 2800 },
-    { id: 'atmo',   g: 'eng', cmd: '21CA', s: 26, e: 30, f: 1,    o: 0,   unit: 'mbar', label: 'Atmosférický tlak' },
-    { id: 'egrReq', g: 'eng', cmd: '21CA', s: 46, e: 48, f: 1,    o: 0,   unit: '%',    label: 'EGR – požadovaná', max: 100 },
-    { id: 'egrPos', g: 'eng', cmd: '21CA', s: 48, e: 50, f: 1,    o: 0,   unit: '%',    label: 'EGR – skutočná', max: 100 },
-    { id: 'load',   g: 'eng', cmd: 'OBD',  s: 0,  e: 0,  f: 1,    o: 0,   unit: '%',    label: 'Zaťaženie motora (OBD2)' },
-    { id: 'iat',    g: 'eng', cmd: 'OBD',  s: 0,  e: 0,  f: 1,    o: 0,   unit: '°C',   label: 'Teplota nasávaného vzduchu (OBD2)' },
-    { id: 'maf',    g: 'eng', cmd: 'OBD',  s: 0,  e: 0,  f: 0.01, o: 0,   unit: 'g/s',  label: 'Prietok vzduchu (OBD2)' },
-    { id: 'gear',   g: 'eng', cmd: '21CC', s: 25, e: 26, f: 1,    o: 0,   unit: '',     label: 'Zaradený prevodový stupeň' }, // z FAPlite DCM35v2, overiť
-    { id: 'inj1',   g: 'eng', cmd: '21C9', s: 70, e: 74, f: 0.01, o: 0,   unit: 'ms',   label: 'Vstrek – valec 1' },
+    { id: 'rpm',      g: 'eng', cmd: '21C9', s: 6,  e: 10, f: 1,    o: 0,   unit: 'ot/min', label: 'Otáčky', max: 5000 },
+    { id: 'speed',    g: 'eng', cmd: '21C9', s: 10, e: 12, f: 1,    o: 0,   unit: 'km/h', label: 'Rýchlosť', max: 200 },
+    { id: 'gear',     g: 'eng', cmd: '21CC', s: 25, e: 26, f: 1,    o: 0,   unit: '',     label: 'Zaradený prevodový stupeň' },
+    { id: 'pedal',    g: 'eng', cmd: '21C9', s: 12, e: 14, f: 1,    o: 0,   unit: '%',    label: 'Plynový pedál', max: 100 },
+    { id: 'coolant',  g: 'eng', cmd: '21CD', s: 12, e: 14, f: 1,    o: -50, unit: '°C',   label: 'Chladiaca kvapalina', max: 120 },
+    { id: 'oilTemp',  g: 'eng', cmd: '21CD', s: 30, e: 32, f: 1,    o: -50, unit: '°C',   label: 'Teplota oleja' },
+    { id: 'fuelTemp', g: 'eng', cmd: '21C9', s: 62, e: 64, f: 1,    o: -50, unit: '°C',   label: 'Teplota paliva' },
+    { id: 'mafTemp',  g: 'eng', cmd: '21CA', s: 14, e: 16, f: 1,    o: -50, unit: '°C',   label: 'Teplota vzduchu (prietokomer)' },
+    { id: 'manTemp',  g: 'eng', cmd: '21CA', s: 16, e: 18, f: 1,    o: -50, unit: '°C',   label: 'Teplota v sacom potrubí' },
+    { id: 'boostReq', g: 'eng', cmd: '21CA', s: 18, e: 22, f: 1,    o: 0,   unit: 'mbar', label: 'Plniaci tlak – požadovaný' },
+    { id: 'boost',    g: 'eng', cmd: '21CA', s: 22, e: 26, f: 1,    o: 0,   unit: 'mbar', label: 'Plniaci tlak – skutočný', max: 2800 },
+    { id: 'atmo',     g: 'eng', cmd: '21CA', s: 26, e: 30, f: 1,    o: 0,   unit: 'mbar', label: 'Atmosférický tlak' },
+    { id: 'vgtReq',   g: 'eng', cmd: '21CA', s: 30, e: 32, f: 1,    o: 0,   unit: '%',    label: 'Geometria turba – požadovaná' },
+    { id: 'vgt',      g: 'eng', cmd: '21CA', s: 32, e: 34, f: 1,    o: 0,   unit: '%',    label: 'Geometria turba – skutočná' },
+    { id: 'airReq',   g: 'eng', cmd: '21CA', s: 78, e: 82, f: 1,    o: 0,   unit: 'mg/vstrek', label: 'Prietok vzduchu – požadovaný' },
+    { id: 'air',      g: 'eng', cmd: '21CA', s: 82, e: 86, f: 1,    o: 0,   unit: 'mg/vstrek', label: 'Prietok vzduchu – meraný' },
+    { id: 'egrReq',   g: 'eng', cmd: '21CA', s: 46, e: 48, f: 1,    o: 0,   unit: '%',    label: 'EGR – požadovaná', max: 100 },
+    { id: 'egrPos',   g: 'eng', cmd: '21CA', s: 48, e: 50, f: 1,    o: 0,   unit: '%',    label: 'EGR – skutočná', max: 100 },
+    { id: 'mixReq',   g: 'eng', cmd: '21CA', s: 38, e: 40, f: 1,    o: 0,   unit: '%',    label: 'Škrtiaca klapka – požadovaná' },
+    { id: 'mix',      g: 'eng', cmd: '21CA', s: 40, e: 42, f: 1,    o: 0,   unit: '%',    label: 'Škrtiaca klapka – skutočná' },
+    { id: 'railReq',  g: 'eng', cmd: '21C9', s: 26, e: 30, f: 1,    o: 0,   unit: 'bar',  label: 'Tlak paliva – požadovaný' },
+    { id: 'rail',     g: 'eng', cmd: '21C9', s: 30, e: 34, f: 1,    o: 0,   unit: 'bar',  label: 'Tlak paliva – meraný' },
+    { id: 'fuelReg',  g: 'eng', cmd: '21C9', s: 24, e: 26, f: 1,    o: 0,   unit: '%',    label: 'Regulátor prietoku paliva' },
+    { id: 'injQ',     g: 'eng', cmd: '21C9', s: 34, e: 38, f: 0.1,  o: 0,   unit: 'mg/vstrek', label: 'Vstreknuté množstvo' },
+    { id: 'inj1',     g: 'eng', cmd: '21C9', s: 70, e: 74, f: 0.01, o: 0,   unit: 'ms',   label: 'Vstrek – valec 1' },
+    { id: 'inj2',     g: 'eng', cmd: '21C9', s: 82, e: 86, f: 0.01, o: 0,   unit: 'ms',   label: 'Vstrek – valec 2' },
+    { id: 'inj3',     g: 'eng', cmd: '21C9', s: 74, e: 78, f: 0.01, o: 0,   unit: 'ms',   label: 'Vstrek – valec 3' },
+    { id: 'inj4',     g: 'eng', cmd: '21C9', s: 78, e: 82, f: 0.01, o: 0,   unit: 'ms',   label: 'Vstrek – valec 4' },
+    { id: 'load',     g: 'eng', cmd: 'OBD',  s: 0,  e: 0,  f: 1,    o: 0,   unit: '%',    label: 'Zaťaženie motora (OBD2)' },
+    { id: 'iat',      g: 'eng', cmd: 'OBD',  s: 0,  e: 0,  f: 1,    o: 0,   unit: '°C',   label: 'Teplota nasávaného vzduchu (OBD2)' },
+    { id: 'maf',      g: 'eng', cmd: 'OBD',  s: 0,  e: 0,  f: 0.01, o: 0,   unit: 'g/s',  label: 'Prietok vzduchu (OBD2)' },
     // --- ostatné ---
-    { id: 'batt',   g: 'oth', cmd: '21CC', s: 36, e: 38, f: 0.1,  o: 0,   unit: 'V',    label: 'Napätie batérie' },
-    { id: 'fan',    g: 'oth', cmd: '21CD', s: 16, e: 18, f: 1,    o: 0,   unit: '%',    label: 'Ventilátor chladiča' },
-    { id: 'ac',     g: 'oth', cmd: '21CD', s: 24, e: 28, f: 0.1,  o: 0,   unit: 'bar',  label: 'Tlak klimatizácie' },
-    { id: 'oil',    g: 'oth', cmd: '21CD', s: 28, e: 30, f: 1,    o: 0,   unit: '',     label: 'Olej (stav, surová hodnota)' },
-    { id: 'deposit',g: 'oth', cmd: '21CB', s: 48, e: 52, f: 1,    o: 0,   unit: 'g',    label: 'Kandidát: usadeniny vo FAP (z inej PSA jednotky)' },
-    { id: 'pedals', g: 'oth', cmd: '21CC', s: 13, e: 14, f: 1,    o: 0,   unit: '',     label: 'Spojka/brzda (bity)' },
+    { id: 'batt',     g: 'oth', cmd: '21CC', s: 36, e: 38, f: 0.1,  o: 0,   unit: 'V',    label: 'Napätie batérie' },
+    { id: 'fan',      g: 'oth', cmd: '21CD', s: 16, e: 18, f: 1,    o: 0,   unit: '%',    label: 'Ventilátor chladiča' },
+    { id: 'ac',       g: 'oth', cmd: '21CD', s: 24, e: 28, f: 0.1,  o: 0,   unit: 'bar',  label: 'Tlak klimatizácie' },
+    { id: 'oil',      g: 'oth', cmd: '21CD', s: 28, e: 30, f: 1,    o: 0,   m: 1, unit: '', label: 'Kontrolka oleja' },
+    { id: 'injCorr',  g: 'oth', cmd: '21C9', s: 68, e: 70, f: 1,    o: 0,   m: 1, unit: '', label: 'Korekcia vstrekovačov' },
+    { id: 'clutch',   g: 'oth', cmd: '21CC', s: 13, e: 14, f: 1,    o: 0,   m: 1, unit: '', label: 'Spojka stlačená' },
+    { id: 'brake',    g: 'oth', cmd: '21CC', s: 13, e: 14, f: 1,    o: 0,   m: 6, unit: '', label: 'Brzda stlačená' },
   ],
 };
 
@@ -50,6 +78,7 @@ function decodeParam(p, resp) {
   if (/^F+$/.test(hex) && hex.length % 2 === 0) return null; // neplatná hodnota
   const raw = parseInt(hex, 16);
   if (Number.isNaN(raw)) return null;
+  if (p.m) return (raw & p.m) ? 1 : 0;
   return raw * p.f + p.o;
 }
 

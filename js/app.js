@@ -211,18 +211,25 @@ function regenText() {
 }
 
 // ---------- vykreslenie ----------
-const fmt = (v, p) => v == null ? '–' : (p && p.f < 1 ? v.toFixed(p.f === 0.01 ? 2 : 1) : Math.round(v).toLocaleString('sk-SK'));
+const fmt = (v, p) => v == null ? '–' : p && p.m ? (v ? 'áno' : 'nie') : (p && p.f < 1 ? v.toFixed(p.f <= 0.01 ? 2 : 1) : Math.round(v).toLocaleString('sk-SK'));
 
 function render() {
   const v = state.values;
-  // hlavný kruh – zanesenie
-  const soot = v.soot;
-  const pct = soot == null ? 0 : Math.max(0, Math.min(100, soot));
+  // hlavný kruh – teplota FAP (0–700 °C)
+  const t = v.fapTemp, rOn = v.regenOn === 1;
+  const pct = t == null ? 0 : Math.max(0, Math.min(100, t / 7));
   $('#gaugeArc').style.strokeDashoffset = 314 - 314 * pct / 100;
-  $('#gaugeArc').style.opacity = soot == null ? 0 : 1;
-  $('#gaugeArc').style.stroke = pct < 50 ? 'var(--ok)' : pct < 80 ? 'var(--warn)' : 'var(--bad)';
-  $('#sootVal').textContent = soot == null ? '–' : Math.round(soot);
-  $('#sootTxt').textContent = soot == null ? 'čakám na dáta' : pct < 50 ? 'filter v poriadku' : pct < 80 ? 'zanáša sa' : 'regenerácia čoskoro';
+  $('#gaugeArc').style.opacity = t == null ? 0 : 1;
+  $('#gaugeArc').style.stroke = rOn || t >= 500 ? 'var(--bad)' : t >= 350 ? 'var(--warn)' : 'var(--ok)';
+  $('#tempVal').textContent = t == null ? '–' : Math.round(t);
+  $('#tempTxt').textContent = t == null ? 'čakám na dáta' : rOn ? 'REGENERÁCIA BEŽÍ' : t < 100 ? 'studený filter' : t < 350 ? 'bežná prevádzka' : t < 500 ? 'horúci filter' : 'veľmi horúci – možná regenerácia';
+  $('#sootG').textContent = v.sootG == null ? '–' : v.sootG.toFixed(2);
+  $('#sootBar').style.width = v.sootG == null ? '0%' : Math.min(100, v.sootG / 6 * 100) + '%';
+  $('#dp').textContent = fmt(v.dp);
+  $('#lastRegen').textContent = fmt(v.lastRegen);
+  $('#avgRegen').textContent = fmt(v.avgRegen);
+  $('#ash').textContent = fmt(v.ash);
+  $('#deposit').textContent = fmt(v.deposit);
   $('#fapKm').textContent = fmt(v.fapKm);
   $('#addNow').textContent = fmt(v.addNow);
   $('#addCap').textContent = v.addCap ? '/ ' + Math.round(v.addCap) + ' mL' : 'mL';
@@ -233,14 +240,18 @@ function render() {
   $('#dtcCard').hidden = !dl.length;
   $('#dtcList').innerHTML = dl.map(d => `<div class="dtc"><b>${d.code}</b><span>${d.text}</span><small>stav ${d.status}</small></div>`).join('');
   // zoznamy
-  for (const g of ['eng', 'oth']) {
+  for (const g of ['fap', 'eng', 'oth']) {
     const box = $('#list-' + g);
     if (!box.children.length) box.innerHTML = ECU.params.filter(p => p.g === g).map(p =>
       `<div class="row"><span>${p.label}</span><b id="v-${p.id}">–</b><small>${p.unit}</small></div>`).join('');
     for (const p of ECU.params.filter(p => p.g === g)) $('#v-' + p.id).textContent = fmt(v[p.id], p);
   }
   // regenerácia – odhad: EGR zatvorený pri jazde + vysoké otáčky volnobehu nie sú spoľahlivé, preto len informácia
-  const [rt, rc] = regenText(); $('#regenTxt').textContent = rt; $('#regenTxt').className = 'regen ' + rc;
+  if (v.regenOn != null) {
+    $('#regenTxt').textContent = rOn ? 'Beží – nevypínaj motor, jazdi plynule (ideálne 2000–3000 ot/min) kým neskončí.' + (v.equipOn ? ' Motor si zapol spotrebiče na zaťaženie.' : '') : 'Nebeží.';
+    $('#regenTxt').className = 'regen ' + (rOn ? 'bad' : '');
+  } else { $('#regenTxt').textContent = 'čakám na dáta'; $('#regenTxt').className = 'regen'; }
+  const [rt] = regenText(); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
