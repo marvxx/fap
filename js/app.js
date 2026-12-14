@@ -430,4 +430,20 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); autoStart(); } });
 document.addEventListener('click', keepAwake);
 keepAwake();
+
+// ---------- nová verzia appky ----------
+// Raz za 10 min (a pri návrate do appky) pozrie, či na webe nie je novšia verzia. Počas pripojenia neobnovuje samo, len ponúkne.
+const MY_VER = (document.querySelector('script[src*="app.js"]').src.match(/v=(\d+)/) || [])[1];
+async function checkUpdate() {
+  try {
+    const html = await (await fetch('index.html?u=' + Date.now(), { cache: 'no-store' })).text();
+    const v = (html.match(/app\.js\?v=(\d+)/) || [])[1];
+    if (!v || !MY_VER || v === MY_VER) return;
+    if (!state.running) { location.reload(); return; }
+    const b = $('#updBar'); b.hidden = false; b.textContent = 'Je dostupná nová verzia appky – ťukni sem pre obnovenie';
+  } catch {}
+}
+$('#updBar').onclick = () => location.reload();
+setInterval(checkUpdate, 10 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

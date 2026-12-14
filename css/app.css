@@ -73,3 +73,4 @@ code { font: 12px ui-monospace, Menlo, monospace; color: var(--txt); }
 .regen.warn { color: var(--warn); }
 .regen.bad { color: var(--bad); font-weight: 600; }
 #scanOut { white-space: pre-line; }
+.flash.upd { cursor: pointer; background: var(--acc); color: #fff; }
