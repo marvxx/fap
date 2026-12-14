@@ -288,7 +288,7 @@ function render() {
     $('#regenTxt').className = 'regen ' + (rOn ? 'bad' : '');
   } else { $('#regenTxt').textContent = 'čakám na dáta'; $('#regenTxt').className = 'regen'; }
   const [rt] = regenText(); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
-  renderChart(); renderRegens();
+  renderChart(); renderRegens(); renderNight();
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
@@ -539,6 +539,25 @@ function renderRegens() {
   const head = v.lastRegen != null ? `<div class="rg"><b>Podľa riadiacej jednotky</b><small>posledná pred ${fmt(v.lastRegen)} km · priemer 10 posledných ${fmt(v.avgRegen)} km</small></div>` : '';
   $('#regenHist').innerHTML = head + (curRegen ? row(curRegen, true) : '') + regens.map(r => row(r)).join('') || '<p class="muted small">Zatiaľ žiadna zachytená regenerácia.</p>';
 }
+
+// ---------- nočný režim: čierna obrazovka, tlmené čísla, appka beží ďalej ----------
+function renderNight() {
+  if ($('#night').hidden) return;
+  const v = state.values, on = v.regenOn === 1;
+  $('#nTemp').textContent = v.fapTemp == null ? '–' : Math.round(v.fapTemp);
+  $('#nSoot').textContent = v.sootG == null ? '–' : v.sootG.toFixed(2);
+  $('#nConn').textContent = state.running ? 'pripojené' : 'NEPRIPOJENÉ';
+  $('#nRegen').textContent = on ? 'REGENERÁCIA BEŽÍ – nevypínaj motor' : '';
+  $('#night').classList.toggle('alarm', on);
+}
+let nightTap = 0;
+$('#btnNight').onclick = () => { $('#night').hidden = false; renderNight(); };
+$('#night').onclick = () => {
+  const now = Date.now();
+  if (now - nightTap < 600) { $('#night').hidden = true; nightTap = 0; return; }
+  nightTap = now;
+};
+setInterval(renderNight, 2000); // aj keď nie je pripojené
 
 // ---------- chyby: čítanie a mazanie ----------
 async function dtcRead() {

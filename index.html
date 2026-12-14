@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=21">
+<link rel="stylesheet" href="css/app.css?v=22">
 </head>
 <body>
 <header>
@@ -27,6 +27,13 @@
 <div id="status" class="status">Nepripojené</div>
 <div id="flash" class="flash" hidden></div>
 <div id="updBar" class="flash upd" hidden></div>
+<div id="night" hidden>
+  <div class="n-temp"><span id="nTemp">–</span><small>°C</small></div>
+  <div class="n-lbl">teplota FAP</div>
+  <div id="nRegen" class="n-regen"></div>
+  <div class="n-row"><span id="nSoot">–</span> g/l sadze · <span id="nConn"></span></div>
+  <div id="nHint" class="n-hint">ťukni 2× pre návrat</div>
+</div>
 <div id="noBt" class="warnbox" hidden>
   Tento prehliadač nevie Bluetooth. Na <b>iPhone</b> otvor stránku v aplikácii <b>Bluefy</b> (App Store),
   na <b>Androide</b> v <b>Chrome</b>. Tlačidlo „Ukážka“ funguje všade.
@@ -120,6 +127,7 @@
 
     <div class="card"><h3>Všetky údaje o FAP</h3><div id="list-fap" class="list"></div></div>
 
+    <button id="btnNight" class="nightbtn">🌙 Nočný režim na jazdu</button>
     <p id="seen" class="muted center"></p>
     <p id="awake" class="muted small center"></p>
   </section>
@@ -181,9 +189,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=21"></script>
-<script src="js/ecu.js?v=21"></script>
-<script src="js/elm.js?v=21"></script>
-<script src="js/app.js?v=21"></script>
+<script src="js/dtc.js?v=22"></script>
+<script src="js/ecu.js?v=22"></script>
+<script src="js/elm.js?v=22"></script>
+<script src="js/app.js?v=22"></script>
 </body>
 </html>
