@@ -56,20 +56,46 @@ async function initElm() {
     await cmd(c);
   }
   setStatus('Hľadám riadiacu jednotku motora…', 'busy');
-  let r = normalizeResponse(await cmd('21FE', 4000));
-  if (!r.ok) { // skús bez filtra prijímacej adresy
-    addLog('i', 'Bez odpovede s filtrom 688, skúšam automatický príjem');
-    await cmd('ATAR'); state.autoRx = true;
-    r = normalizeResponse(await cmd('21FE', 4000));
+  // skúša identifikáciu aj priamo dátový blok – niektoré jednotky 21FE nepoznajú
+  const probe = async (what) => {
+    for (const c of ['21FE', '21C9']) {
+      const r = normalizeResponse(await cmd(c, 3000));
+      if (r.ok && !r.negative) return r;
+      if (r.ok && r.negative && !state.session) { // jednotka chce diagnostickú reláciu
+        addLog('i', what + ': odmietnuté, otváram reláciu 10C0');
+        await cmd('10C0', 3000); state.session = true;
+        const r2 = normalizeResponse(await cmd(c, 3000));
+        if (r2.ok && !r2.negative) return r2;
+      }
+    }
+    return null;
+  };
+  const steps = [
+    ['6A8→688', async () => {}],
+    ['bez filtra', async () => { await cmd('ATAR'); state.autoRx = true; }],
+    ['relácia 1081', async () => { await cmd('1081', 3000); state.session = true; }],
+    ['adresa 6A9', async () => { await cmd('ATSH6A9'); await cmd('ATFCSH6A9'); ECU.header = '6A9'; }],
+  ];
+  let r = null;
+  for (const [what, prep] of steps) {
+    setStatus('Hľadám motor: ' + what + '…', 'busy');
+    addLog('i', 'Skúšam: ' + what);
+    await prep();
+    r = await probe(what);
+    if (r) { addLog('i', 'Motor odpovedá (' + what + ')'); break; }
   }
-  if (r.ok && r.negative) { // jednotka chce diagnostickú reláciu
-    addLog('i', 'Jednotka odmietla, otváram diagnostickú reláciu 10C0');
-    await cmd('10C0'); state.session = true;
-    r = normalizeResponse(await cmd('21FE', 4000));
+  if (!r) {
+    // diagnostika: odpovedá auto vôbec na štandardné OBD2?
+    await cmd('ATSH7DF'); await cmd('ATAR');
+    const o = normalizeResponse(await cmd('0100', 5000));
+    await cmd('ATSP0'); const o2 = normalizeResponse(await cmd('0100', 8000)); await cmd('ATDPN');
+    const obd = (o.ok && !o.negative) || (o2.ok && !o2.negative);
+    throw new Error(obd
+      ? 'Auto odpovedá na bežné OBD2, ale motor nie na diagnostiku PSA. Pošli screenshot záložky Denník.'
+      : 'Auto neodpovedá vôbec (' + (o2.err || o.err) + '). Naštartuj motor, skontroluj, či je adaptér zasunutý až na doraz, a či iná aplikácia (Car Scanner) nie je pripojená k adaptéru.');
   }
-  if (!r.ok) throw new Error('Riadiaca jednotka motora neodpovedá (' + r.err + '). Je zapnuté zapaľovanie?');
   state.ecuId = r.payload;
-  $('#ecuId').textContent = r.payload.substring(4, 40);
+  $('#ecuId').textContent = r.payload.startsWith('61FE') ? r.payload.substring(4, 40) : '';
   setStatus(elm.demo ? 'Ukážkový režim – vymyslené dáta' : 'Pripojené k motoru', 'ok');
 }
 
