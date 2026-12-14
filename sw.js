@@ -1,5 +1,5 @@
-const CACHE = 'fap-v13';
-const FILES = ['./', 'index.html', 'css/app.css?v=13', 'js/dtc.js?v=13', 'js/ecu.js?v=13', 'js/elm.js?v=13', 'js/app.js?v=13', 'icon.svg', 'manifest.webmanifest'];
+const CACHE = 'fap-v14';
+const FILES = ['./', 'index.html', 'css/app.css?v=14', 'js/dtc.js?v=14', 'js/ecu.js?v=14', 'js/elm.js?v=14', 'js/app.js?v=14', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 // sieť najprv (aby sa aktualizácie prejavili hneď), offline zo zálohy

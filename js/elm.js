@@ -20,10 +20,20 @@ class Elm {
 
   get supported() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
 
-  async connect() {
-    this.device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
-    this.device.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect());
-    const server = await this.device.gatt.connect();
+  // Adaptér, ktorému už používateľ dal povolenie (Chrome: navigator.bluetooth.getDevices). null = nevieme bez kliknutia.
+  async knownDevice() {
+    if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return null;
+    let list = [];
+    try { list = await navigator.bluetooth.getDevices(); } catch { return null; }
+    const id = localStorage.getItem('fapDevId');
+    return list.find(d => d.id === id) || list.find(d => /vlink|vgate|obd|elm/i.test(d.name || '')) || list[0] || null;
+  }
+
+  async connect(dev) {
+    const d = dev || await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
+    if (d !== this.device) { this.device = d; d.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect()); }
+    try { localStorage.setItem('fapDevId', d.id); } catch {}
+    const server = await Promise.race([d.gatt.connect(), new Promise((_, rej) => setTimeout(() => rej(new Error('adaptér sa neozval')), 12000))]);
     let notify = null, write = null;
     for (const uuid of BLE_SERVICES) {
       let svc;
@@ -37,9 +47,11 @@ class Elm {
       notify = write = null;
     }
     if (!notify || !write) throw new Error('Adaptér nemá známu BLE službu. Je to BLE verzia Vgate?');
+    if (this.notifyChar && this._onNotify) try { this.notifyChar.removeEventListener('characteristicvaluechanged', this._onNotify); } catch {}
     this.notifyChar = notify; this.writeChar = write;
+    this._onNotify = e => this.onData(new TextDecoder().decode(e.target.value));
     await notify.startNotifications();
-    notify.addEventListener('characteristicvaluechanged', e => this.onData(new TextDecoder().decode(e.target.value)));
+    notify.addEventListener('characteristicvaluechanged', this._onNotify);
     return this.device.name || 'adaptér';
   }
 

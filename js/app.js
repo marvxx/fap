@@ -22,16 +22,38 @@ async function cmd(c, timeout) {
 // ---------- pripojenie ----------
 function setStatus(txt, cls) { const s = $('#status'); s.textContent = txt; s.className = 'status ' + (cls || ''); }
 
-async function start(demo) {
+// ---------- automatické pripojenie ----------
+// Po otvorení appky a po výpadku (vypnuté zapaľovanie) sa skúša znova pripojiť k naposledy použitému adaptéru.
+const auto = { on: false, timer: null, busy: false };
+function autoStop() { auto.on = false; clearTimeout(auto.timer); }
+async function autoTry(first) {
+  if (!auto.on || state.running || auto.busy) return;
+  const dev = await elm.knownDevice();
+  if (!dev) { if (first) setStatus('Klepni na Pripojiť', ''); auto.on = false; return; }
+  auto.busy = true;
+  setStatus('Hľadám adaptér ' + (dev.name || '') + '…', 'busy');
+  try { await start(false, dev); } catch {}
+  auto.busy = false;
+  if (!state.running && auto.on) { setStatus('Adaptér nedostupný – skúšam znova (zapni zapaľovanie)', ''); auto.timer = setTimeout(() => autoTry(false), 5000); }
+}
+function autoStart() { if (auto.on || state.running || elm.demo) return; auto.on = true; autoTry(true); }
+
+async function start(demo, dev) {
   elm.demo = !!demo;
+  if (!dev) autoStop();
   try {
     setStatus('Pripájam…', 'busy');
     if (!demo) {
       if (!elm.supported) { showNoBt(); setStatus('Bluetooth nie je dostupný', 'err'); return; }
-      const name = await elm.connect();
+      const name = await elm.connect(dev);
       addLog('i', 'Pripojené: ' + name);
-      elm.onDisconnect = () => { state.running = false; setStatus('Adaptér odpojený', 'err'); toggleButtons(false); };
+      elm.onDisconnect = () => {
+        const was = state.running; state.running = false; toggleButtons(false);
+        setStatus('Adaptér odpojený', 'err');
+        if (was && !state.userStop) { addLog('i', 'Spojenie stratené – automaticky sa pripojím znova'); setTimeout(autoStart, 2000); }
+      };
     }
+    state.userStop = false;
     await initElm();
     toggleButtons(true);
     state.running = true;
@@ -42,7 +64,7 @@ async function start(demo) {
   }
 }
 
-function stop() { state.running = false; elm.disconnect(); toggleButtons(false); setStatus(elm.demo ? 'Ukážka zastavená' : 'Odpojené'); }
+function stop() { autoStop(); state.userStop = true; state.running = false; elm.disconnect(); toggleButtons(false); setStatus(elm.demo ? 'Ukážka zastavená' : 'Odpojené'); }
 
 function toggleButtons(on) {
   $('#btnConnect').hidden = on; $('#btnDemo').hidden = on; $('#btnStop').hidden = !on;
@@ -391,4 +413,21 @@ $('#btnRec').onclick = toggleRec;
 $('#ecuName').textContent = ECU.name;
 if (!elm.supported) showNoBt();
 render();
+autoStart();
+
+// ---------- displej stále zapnutý ----------
+let wakeLock = null;
+async function keepAwake() {
+  if (document.visibilityState !== 'visible') return;
+  if (!('wakeLock' in navigator)) { $('#awake').textContent = 'Tento prehliadač nevie držať displej zapnutý – nastav si v telefóne dlhšie zhasínanie.'; return; }
+  if (wakeLock && !wakeLock.released) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    $('#awake').textContent = 'Displej ostane zapnutý, kým je appka otvorená.';
+    wakeLock.addEventListener('release', () => { $('#awake').textContent = ''; });
+  } catch (e) { $('#awake').textContent = 'Displej sa nepodarilo udržať zapnutý (' + e.name + ').'; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); autoStart(); } });
+document.addEventListener('click', keepAwake);
+keepAwake();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
