@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=32">
+<link rel="stylesheet" href="css/app.css?v=33">
 </head>
 <body>
 <header>
@@ -215,7 +215,10 @@
         <button id="btnClimCsv">💾 Uložiť CSV</button>
       </div>
       <p id="climStat" class="muted small"></p>
+      <p class="regen small">❄ V zime riadiaca jednotka kompresor pri nízkej vonkajšej teplote nepustí. Teraz sa dá overiť len komunikácia, vierohodnosť snímačov a statický tlak. Skutočnú príčinu vypínania ukáže až jazda v teplom dni.</p>
       <div id="climLive"></div>
+      <h3 style="margin-top:14px">Kontroly</h3>
+      <div id="climChecks"></div>
       <div id="climEvents"></div>
       <p class="muted small">Počas sledovania sa motor číta pomalšie (appka strieda motor a klímu). Hranice sú orientačné.</p>
     </div>
@@ -233,9 +236,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=32"></script>
-<script src="js/ecu.js?v=32"></script>
-<script src="js/elm.js?v=32"></script>
-<script src="js/app.js?v=32"></script>
+<script src="js/dtc.js?v=33"></script>
+<script src="js/ecu.js?v=33"></script>
+<script src="js/elm.js?v=33"></script>
+<script src="js/app.js?v=33"></script>
 </body>
 </html>

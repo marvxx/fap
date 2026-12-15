@@ -402,7 +402,8 @@ async function climRead(b) {
 }
 async function climTick() {
   // 1) motor
-  for (const b of ['21CD', '21C9']) {
+  clim.n = (clim.n || 0) + 1;
+  for (const b of clim.n % 5 === 1 ? ['21CD', '21C9', '21CA'] : ['21CD', '21C9']) {
     const r = normalizeResponse(await cmd(req(b))); noteResult(r);
     if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = Date.now(); }
   }
@@ -423,17 +424,73 @@ async function climTick() {
   await climHeader(ECU.header, ECU.response);
   // 3) záznam
   const v = state.values, c = clim.v, now = Date.now();
-  clim.rows.push([now, c.evap, c.blow, v.ac, c.vent, c.recirc, c.mix, v.fan, v.speed, v.rpm, v.coolant, 0]);
+  clim.rows.push([now, c.evap, c.blow, v.ac, c.vent, c.recirc, c.mix, v.fan, v.speed, v.rpm, v.coolant, 0, v.mafTemp]);
   if (clim.rows.length > 30000) clim.rows.shift();
   if (v.ac != null) clim.prAll = clim.prAll ? [Math.min(clim.prAll[0], v.ac), Math.max(clim.prAll[1], v.ac)] : [v.ac, v.ac];
   climAuto(now);
   renderClim();
 }
-// automatická značka: výparník bol studený (<6 °C) a za 20 s stúpol o ≥4 °C → kompresor sa pravdepodobne vypol
+// automatická značka (kompresor sa pravdepodobne vypol):
+//  a) výparník bol studený (<6 °C) a za 20 s stúpol o ≥4 °C, alebo
+//  b) tlak chladiva za 10 s klesol o ≥3 bar z hodnoty nad 8 bar
 function climAuto(now) {
-  const w = clim.rows.filter(r => r[0] > now - 20000 && r[1] != null); if (w.length < 5) return;
-  const min = Math.min(...w.map(r => r[1])), cur = w[w.length - 1][1];
-  if (min < 6 && cur - min >= 4 && now - clim.lastAuto > 60000) { clim.lastAuto = now; climMark('auto'); }
+  if (now - clim.lastAuto < 45000) return;
+  const w = clim.rows.filter(r => r[0] > now - 20000 && r[1] != null);
+  if (w.length >= 5) { const min = Math.min(...w.map(r => r[1])), cur = w[w.length - 1][1];
+    if (min < 6 && cur - min >= 4) { clim.lastAuto = now; return climMark('auto'); } }
+  const p = clim.rows.filter(r => r[0] > now - 10000 && r[3] != null).map(r => r[3]);
+  if (p.length >= 4) { const mx = Math.max(...p), cur = p[p.length - 1];
+    if (mx > 8 && mx - cur >= 3) { clim.lastAuto = now; return climMark('auto'); } }
+}
+// nasýtený tlak R134a (absolútny, bar) podľa teploty – na kontrolu statického tlaku
+function psat(t) { const T = [[-20, 1.33], [-10, 2.01], [0, 2.93], [10, 4.15], [20, 5.72], [30, 7.70], [40, 10.17], [50, 13.18]];
+  if (t <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (t <= T[i][0]) { const [a, pa] = T[i - 1], [b, pb] = T[i]; return pa + (pb - pa) * (t - a) / (b - a); } return T[T.length - 1][1]; }
+// kontroly, ktoré idú aj v zime (bez bežiaceho kompresora)
+function climChecks() {
+  const out = [], c = clim.v, v = state.values, f = (x, d = 1) => x == null ? '–' : x.toFixed(d);
+  const add = (st, l, t) => out.push({ st, l, t });
+  add(clim.ok ? 'ok' : clim.ok === false ? 'bad' : 'na', 'Komunikácia s klimatizačnou jednotkou', clim.ok ? 'odpovedá' : clim.ok === false ? 'neodpovedá – pošli Denník' : 'zisťujem…');
+  const rng = (x, a, b) => x == null ? null : x >= a && x <= b;
+  const bad = [];
+  if (rng(c.evap, -30, 60) === false) bad.push('výparník ' + f(c.evap));
+  if (rng(c.blow, -30, 90) === false) bad.push('vyfuk ' + f(c.blow));
+  if (rng(v.ac, 0.5, 35) === false) bad.push('tlak ' + f(v.ac));
+  if (rng(c.vent, 0, 100) === false) bad.push('ventilácia ' + f(c.vent, 0));
+  if (clim.ok) add(bad.length ? 'bad' : 'ok', 'Vierohodnosť hodnôt', bad.length ? 'mimo rozsahu: ' + bad.join(', ') : 'všetky v rozumnom rozsahu');
+  const amb = v.mafTemp, w = clim.rows.slice(-30);
+  // kompresor nechladí = výparník sa za posledných ~30 s takmer nemení a nie je hlboko pod okolím
+  const evs = w.map(r => r[1]).filter(x => x != null), steady = evs.length > 10 && Math.max(...evs) - Math.min(...evs) < 1.5;
+  if (c.evap != null && amb != null && steady) {
+    const d = c.evap - amb;
+    if (d < -8 && v.ac != null && v.ac < psat(amb) + 3) add('warn', 'Snímač výparníka (v pokoji)', `výparník ${f(c.evap)} °C je o ${f(-d)} °C chladnejší ako vzduch ${f(amb)} °C, hoci tlak je statický → snímač môže ukazovať menej`);
+    else if (Math.abs(d) <= 8) add('ok', 'Snímač výparníka (v pokoji)', `výparník ${f(c.evap)} °C ≈ vzduch ${f(amb)} °C`);
+    else add('na', 'Snímač výparníka (v pokoji)', `výparník ${f(c.evap)} °C, vzduch ${f(amb)} °C – kabína asi vykúrená, porovnanie orientačné`);
+  }
+  if (v.ac != null && amb != null && steady && c.evap != null && Math.abs(c.evap - amb) <= 8) {
+    const ps = psat(amb);
+    if (v.ac < ps * 0.6) add('bad', 'Statický tlak chladiva', `${f(v.ac)} bar je oveľa menej ako ~${f(ps)} bar pri ${f(amb)} °C → v okruhu takmer nie je kvapalné chladivo (únik)`);
+    else add('ok', 'Statický tlak chladiva', `${f(v.ac)} bar zodpovedá teplote ~${f(ps)} bar – snímač funguje a chladivo v okruhu je (množstvo sa takto určiť nedá)`);
+  }
+  // ventilátor pri vysokom tlaku
+  const hi = clim.rows.filter(r => r[0] > Date.now() - 20000 && r[3] != null);
+  if (hi.length > 8 && hi.every(r => r[3] > 18)) {
+    const fanMax = Math.max(...hi.map(r => r[7] || 0));
+    add(fanMax < 10 ? 'bad' : 'ok', 'Ventilátor pri vysokom tlaku', fanMax < 10 ? `tlak nad 18 bar a ventilátor ${f(fanMax, 0)} % → ventilátor alebo jeho ovládanie (pozri Chyby: 049x/069x)` : `tlak ${f(v.ac)} bar, ventilátor ${f(v.fan, 0)} % – reaguje`);
+  }
+  // cykly
+  const ev = clim.events.slice().reverse();
+  if (ev.length) {
+    const gaps = ev.slice(1).map((e, i) => (e.t - ev[i].t) / 1000);
+    const mean = gaps.length ? gaps.reduce((a, b) => a + b) / gaps.length : null;
+    const sd = gaps.length > 1 ? Math.sqrt(gaps.reduce((a, b) => a + (b - mean) ** 2, 0) / gaps.length) : null;
+    const cold = ev.filter(e => e.evMin != null && e.evMin <= 1).length, hiP = ev.filter(e => e.prMax != null && e.prMax > 20).length;
+    const vents = ev.map(e => e.vent).filter(x => x != null);
+    let t = `${ev.length}× vypnutie` + (mean ? `, priemerne každých ${Math.round(mean)} s` : '') + (vents.length ? `, ventilácia pri vypnutí ${Math.round(Math.min(...vents))}–${Math.round(Math.max(...vents))} %` : '');
+    if (ev.length >= 3 && sd != null && sd / mean < 0.35 && cold >= ev.length / 2) t += ' → pravidelné krátke cykly pri studenom výparníku = ochrana proti zamrznutiu';
+    else if (hiP >= ev.length / 2) t += ' → vypína pri vysokom tlaku = ochrana pred pretlakom (náplň, ventilátor, kondenzátor)';
+    add(ev.length >= 3 ? 'warn' : 'na', 'Cyklovanie', t);
+  }
+  return out;
 }
 function climMark(kind) {
   const now = Date.now(); if (!clim.rows.length) return;
@@ -453,8 +510,8 @@ function climVerdict(e) {
   const f = x => x == null ? '–' : x.toFixed(1);
   if (e.evMin == null && e.prMin == null) return ['na', 'bez dát z klimatizačnej jednotky – vyhodnotiť sa nedá'];
   // nízky tlak má zmysel len pri bežiacom kompresore (výparník chladí); pri stojacom je to len statický tlak závislý od teploty
-  if (e.prMin != null && e.prMin < 2.5 && e.evMin != null && e.evMin < 10) return ['bad', `tlak chladiva veľmi nízky (${f(e.prMin)} bar) – málo chladiva (zlá náplň po otvorení okruhu alebo únik)`];
-  if (e.prMax != null && e.prMax > 25) return ['bad', `tlak chladiva veľmi vysoký (${f(e.prMax)} bar) – priveľa chladiva po plnení, alebo ventilátor/kondenzátor nechladí`];
+  if (e.prMin != null && e.prMin < 2.5 && e.evMin != null && e.evMin < 10) return ['bad', `tlak chladiva veľmi nízky (${f(e.prMin)} bar) pri bežiacom kompresore → málo chladiva (zlá náplň po výmene kondenzátora alebo únik)`];
+  if (e.prMax != null && e.prMax > 25) return ['bad', e.fan != null && e.fan < 10 ? `tlak chladiva veľmi vysoký (${f(e.prMax)} bar) a ventilátor stojí → ventilátor alebo jeho ovládanie` : `tlak chladiva veľmi vysoký (${f(e.prMax)} bar) pri bežiacom ventilátore → priveľa chladiva po plnení, alebo kondenzátor (nový – skontrolovať zapojenie/prúdenie vzduchu)`];
   if (e.evMin != null && e.evMin <= 1) {
     const gap = e.blMin != null ? e.blMin - e.evMin : null;
     if (gap != null && gap >= 8) return ['warn', `výparník hlási ${f(e.evMin)} °C, ale vyfukovaný vzduch má ${f(e.blMin)} °C (rozdiel ${f(gap)} °C) → snímač výparníka pravdepodobne ukazuje menej a vypína priskoro` + (e.mix > 20 ? ` (pozor: zmiešavacia klapka ${Math.round(e.mix)} % primiešava teplý vzduch – pre istotu daj teplotu na minimum)` : '')];
@@ -474,14 +531,16 @@ function renderClim() {
     row('Tlak chladiva', f(v.ac) + ' bar' + (clim.prAll ? ` <small>za jazdu ${f(clim.prAll[0])}–${f(clim.prAll[1])} bar</small>` : '')) + row('Ventilátor chladiča', f(v.fan, 0) + ' %') +
     row('Ventilácia / recirkulácia / zmiešavanie', `${f(c.vent, 0)} / ${f(c.recirc, 0)} / ${f(c.mix, 0)} %`) +
     row('Rýchlosť · otáčky', `${f(v.speed, 0)} km/h · ${f(v.rpm, 0)} /min`);
+  $('#climChecks').innerHTML = (clim.on || clim.rows.length) ? climChecks().map(k => `<div class="hrow ${k.st}"><i></i><div><b>${k.l}</b><small>${k.t}</small></div></div>`).join('') : '';
   $('#climEvents').innerHTML = clim.events.slice(0, 20).map(e => `<div class="hrow ${e.verdict[0]}"><i></i><div><b>${new Date(e.t).toLocaleTimeString('sk-SK')} · ${e.kind === 'auto' ? 'automaticky' : 'ručne'}</b><small>${e.verdict[1]}</small><small>výparník min ${f(e.evMin)} → ${f(e.evNow)} °C · vzduch ${f(e.blMin)} → ${f(e.blNow)} °C · tlak 30 s ${f(e.prMin)}–${f(e.prMax)} bar${e.prAll ? ` (za jazdu ${f(e.prAll[0])}–${f(e.prAll[1])})` : ''} · ventilácia ${f(e.vent, 0)} % · ${f(e.speed, 0)} km/h</small></div></div>`).join('');
 }
 function climCsv() {
   if (!clim.rows.length) return flash('Zatiaľ nič nezaznamenané.');
   const n = x => x == null ? '' : String(Math.round(x * 10) / 10).replace('.', ',');
-  const csv = 'cas;vyparnik_C;vyfuk_C;tlak_bar;ventilacia_pct;recirk_pct;zmiesanie_pct;ventilator_pct;rychlost;otacky;chladiva_C;znacka\n' +
-    clim.rows.map(r => [new Date(r[0]).toISOString(), ...r.slice(1, 11).map(n), r[11] === 1 ? 'RUCNE' : r[11] === 2 ? 'AUTO' : ''].join(';')).join('\n') +
+  const csv = 'cas;vyparnik_C;vyfuk_C;tlak_bar;ventilacia_pct;recirk_pct;zmiesanie_pct;ventilator_pct;rychlost;otacky;chladiva_C;znacka;nasavany_vzduch_C\n' +
+    clim.rows.map(r => [new Date(r[0]).toISOString(), ...r.slice(1, 11).map(n), r[11] === 1 ? 'RUCNE' : r[11] === 2 ? 'AUTO' : '', n(r[12])].join(';')).join('\n') +
     '\n\n# UDALOSTI\n' + clim.events.map(e => '# ' + new Date(e.t).toISOString() + ' ' + e.kind + ' ' + e.verdict[1] + ` | vyparnik ${e.evMin}->${e.evNow} vzduch ${e.blMin}->${e.blNow} tlak30s ${e.prMin}-${e.prMax} tlakJazda ${e.prAll ? e.prAll.join('-') : ''}`).join('\n') +
+    '\n\n# KONTROLY\n' + climChecks().map(k => '# ' + k.st + ' ' + k.l + ': ' + k.t).join('\n') +
     '\n\n# DENNIK\n' + logLines.map(l => '# ' + l).join('\n');
   shareFile('fap-klima-' + stamp() + '.csv', csv, 'text/csv');
 }
