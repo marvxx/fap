@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=26">
+<link rel="stylesheet" href="css/app.css?v=27">
 </head>
 <body>
 <header>
@@ -191,6 +191,7 @@
         <button id="btnScan">Skenovať 21C0–21FF</button>
         <button id="btnRec">● Nahrávať záznam</button>
         <button id="btnObd">Štandardné OBD2</button>
+        <button id="btnRecBak" hidden></button>
       </div>
       <p id="scanOut" class="muted small"></p>
       <input id="exploreIds" value="21C9 21CA 21CB 21CC 21CD" spellcheck="false">
@@ -208,14 +209,15 @@
       <h3>Komunikácia s autom</h3>
       <p class="muted small">ID riadiacej jednotky: <code id="ecuId">–</code></p>
       <p class="muted small">Varianta: <b id="ecuCal">–</b></p>
+      <div class="btns"><button id="btnLogExp" class="primary">📤 Uložiť / poslať Denník</button></div>
       <pre id="log"></pre>
     </div>
   </section>
 </main>
 
-<script src="js/dtc.js?v=26"></script>
-<script src="js/ecu.js?v=26"></script>
-<script src="js/elm.js?v=26"></script>
-<script src="js/app.js?v=26"></script>
+<script src="js/dtc.js?v=27"></script>
+<script src="js/ecu.js?v=27"></script>
+<script src="js/elm.js?v=27"></script>
+<script src="js/app.js?v=27"></script>
 </body>
 </html>

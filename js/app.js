@@ -389,22 +389,45 @@ async function exploreTick() {
 // ---------- záznam a export ----------
 function toggleRec() {
   state.recording = !state.recording;
-  if (state.recording) state.rec = [];
+  if (state.recording) { state.rec = []; state.recStart = Date.now(); }
   $('#btnRec').textContent = state.recording ? '■ Zastaviť záznam (' + 0 + ')' : '● Nahrávať záznam';
   $('#btnRec').classList.toggle('rec', state.recording);
-  if (!state.recording && state.rec.length) exportRec();
+  if (!state.recording && state.rec.length) { exportRec(state.rec); try { localStorage.removeItem('fapRecBak'); } catch {} showRecBak(); }
 }
 setInterval(() => { if (state.recording) $('#btnRec').textContent = '■ Zastaviť záznam (' + state.rec.length + ')'; }, 1000);
+// záloha rozbehnutého záznamu – ak sa stránka zavrie/obnoví, dá sa uložiť neskôr
+setInterval(() => {
+  if (!state.recording || !state.rec.length || elm.demo) return;
+  try { localStorage.setItem('fapRecBak', JSON.stringify(state.rec)); } catch {}
+}, 20000);
+function showRecBak() {
+  let n = 0; try { n = (JSON.parse(localStorage.getItem('fapRecBak') || '[]')).length; } catch {}
+  const b = $('#btnRecBak'); if (!b) return;
+  b.hidden = !n || state.recording; b.textContent = '💾 Uložiť prerušený záznam (' + n + ')';
+}
+function recBak() {
+  let rec = []; try { rec = JSON.parse(localStorage.getItem('fapRecBak') || '[]'); } catch {}
+  if (rec.length) exportRec(rec);
+  try { localStorage.removeItem('fapRecBak'); } catch {} showRecBak();
+}
 
-async function exportRec() {
-  const csv = 'cas;prikaz;odpoved\n' + state.rec.map(r => `${new Date(r[0]).toISOString()};${r[1]};${r[2]}`).join('\n')
-    + '\n\n# DENNIK\n' + logLines.map(l => '# ' + l).join('\n');
-  const name = 'fap-zaznam-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.csv';
-  const file = new File([csv], name, { type: 'text/csv' });
+function stamp() { return new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'); }
+async function shareFile(name, text, type) {
+  const file = new File([text], name, { type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return; } catch {}
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+}
+function exportRec(rec) {
+  const csv = 'cas;prikaz;odpoved\n' + rec.map(r => `${new Date(r[0]).toISOString()};${r[1]};${r[2]}`).join('\n')
+    + '\n\n# DENNIK\n' + logLines.map(l => '# ' + l).join('\n');
+  shareFile('fap-zaznam-' + stamp() + '.csv', csv, 'text/csv');
+}
+function exportLog() {
+  const head = ['FAP Monitor – denník', 'čas: ' + new Date().toISOString(), 'ECU ID: ' + ($('#ecuId').textContent || '–'),
+    'varianta: ' + ($('#ecuCal').textContent || '–'), 'verzia: ' + (document.querySelector('script[src*="app.js"]').src.split('v=')[1] || '?'), ''];
+  shareFile('fap-dennik-' + stamp() + '.txt', head.concat(logLines).join('\n'), 'text/plain');
 }
 
 function showNoBt() {
@@ -785,6 +808,9 @@ $('#btnExplore').onclick = startExplore;
 $('#btnObd').onclick = obdCheck;
 $('#btnExploreStop').onclick = stopExplore;
 $('#btnRec').onclick = toggleRec;
+$('#btnRecBak').onclick = recBak;
+$('#btnLogExp').onclick = exportLog;
+showRecBak();
 $('#ecuName').textContent = ECU.name;
 if (!elm.supported) showNoBt();
 render();
