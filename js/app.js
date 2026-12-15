@@ -425,6 +425,7 @@ async function climTick() {
   const v = state.values, c = clim.v, now = Date.now();
   clim.rows.push([now, c.evap, c.blow, v.ac, c.vent, c.recirc, c.mix, v.fan, v.speed, v.rpm, v.coolant, 0]);
   if (clim.rows.length > 30000) clim.rows.shift();
+  if (v.ac != null) clim.prAll = clim.prAll ? [Math.min(clim.prAll[0], v.ac), Math.max(clim.prAll[1], v.ac)] : [v.ac, v.ac];
   climAuto(now);
   renderClim();
 }
@@ -441,19 +442,25 @@ function climMark(kind) {
   const num = i => w.map(r => r[i]).filter(x => x != null);
   const ev = num(1), pr = num(3), bl = num(2);
   const e = { t: now, kind, evMin: ev.length ? Math.min(...ev) : null, evNow: ev.length ? ev[ev.length - 1] : null,
-    prMin: pr.length ? Math.min(...pr) : null, prMax: pr.length ? Math.max(...pr) : null, blMin: bl.length ? Math.min(...bl) : null,
-    vent: w.length ? w[w.length - 1][4] : null, fan: w.length ? w[w.length - 1][7] : null, speed: w.length ? w[w.length - 1][8] : null };
+    prMin: pr.length ? Math.min(...pr) : null, prMax: pr.length ? Math.max(...pr) : null, blMin: bl.length ? Math.min(...bl) : null, blNow: bl.length ? bl[bl.length - 1] : null, prAll: clim.prAll,
+    vent: w.length ? w[w.length - 1][4] : null, mix: w.length ? w[w.length - 1][6] : null, fan: w.length ? w[w.length - 1][7] : null, speed: w.length ? w[w.length - 1][8] : null };
   e.verdict = climVerdict(e);
   clim.events.unshift(e); addLog('i', 'klíma ' + (kind === 'auto' ? 'auto-značka' : 'značka') + ': ' + e.verdict[1]);
   renderClim();
 }
 function climVerdict(e) {
+  // Kabínový filter a odtok výparníka sú vymenené/skontrolované – ako príčinu ich neuvádzame.
+  const f = x => x == null ? '–' : x.toFixed(1);
   if (e.evMin == null && e.prMin == null) return ['na', 'bez dát z klimatizačnej jednotky – vyhodnotiť sa nedá'];
-  if (e.prMin != null && e.prMin < 2.5) return ['bad', 'tlak chladiva veľmi nízky – pravdepodobne málo chladiva (únik)'];
-  if (e.prMax != null && e.prMax > 25) return ['bad', 'tlak chladiva veľmi vysoký – kondenzátor zanesený alebo ventilátor nechladí'];
-  if (e.evMin != null && e.evMin <= 1) return ['warn', 'výparník ~0 °C → ochrana proti zamrznutiu. Typicky upchatý kabínový filter / málo vzduchu, prípadne regulačný ventil kompresora'];
-  if (e.evMin != null && e.evMin >= 4) return ['warn', 'výparník nebol studený (' + e.evMin.toFixed(1) + ' °C), a predsa sa vyplo → podozrivý snímač teploty výparníka'];
-  return ['na', 'nejednoznačné – výparník ' + (e.evMin == null ? '–' : e.evMin.toFixed(1)) + ' °C, tlak ' + (e.prMin == null ? '–' : e.prMin.toFixed(1)) + '–' + (e.prMax == null ? '–' : e.prMax.toFixed(1)) + ' bar'];
+  if (e.prMin != null && e.prMin < 2.5) return ['bad', `tlak chladiva veľmi nízky (${f(e.prMin)} bar) – málo chladiva (zlá náplň po otvorení okruhu alebo únik)`];
+  if (e.prMax != null && e.prMax > 25) return ['bad', `tlak chladiva veľmi vysoký (${f(e.prMax)} bar) – priveľa chladiva po plnení, alebo ventilátor/kondenzátor nechladí`];
+  if (e.evMin != null && e.evMin <= 1) {
+    const gap = e.blMin != null ? e.blMin - e.evMin : null;
+    if (gap != null && gap >= 8) return ['warn', `výparník hlási ${f(e.evMin)} °C, ale vyfukovaný vzduch má ${f(e.blMin)} °C (rozdiel ${f(gap)} °C) → snímač výparníka pravdepodobne ukazuje menej a vypína priskoro` + (e.mix > 20 ? ` (pozor: zmiešavacia klapka ${Math.round(e.mix)} % primiešava teplý vzduch – pre istotu daj teplotu na minimum)` : '')];
+    return ['warn', `výparník aj vzduch sú naozaj studené (${f(e.evMin)} / ${f(e.blMin)} °C) → výparník sa podchladzuje: podozrivý regulačný ventil kompresora, prípadne priveľa chladiva`];
+  }
+  if (e.evMin != null && e.evMin >= 4) return ['warn', `výparník nebol studený (${f(e.evMin)} °C), a predsa sa vyplo → skontrolovať tlak a snímač výparníka`];
+  return ['na', `nejednoznačné – výparník ${f(e.evMin)} °C, vzduch ${f(e.blMin)} °C, tlak ${f(e.prMin)}–${f(e.prMax)} bar`];
 }
 function renderClim() {
   const el = $('#climLive'); if (!el) return;
@@ -463,17 +470,17 @@ function renderClim() {
     (clim.ok === false ? '⚠ Klimatizačná jednotka neodpovedá (76D) – pošli mi Denník. ' : clim.ok ? 'Klimatizačná jednotka odpovedá ✓ ' : 'Hľadám klimatizačnú jednotku… ') + `· ${clim.rows.length} záznamov`;
   const row = (l, val) => `<div class="hrow"><i></i><div><b>${l}</b><span>${val}</span></div></div>`;
   el.innerHTML = row('Teplota výparníka', f(c.evap) + ' °C') + row('Vyfukovaný vzduch', f(c.blow) + ' °C') +
-    row('Tlak chladiva', f(v.ac) + ' bar') + row('Ventilátor chladiča', f(v.fan, 0) + ' %') +
+    row('Tlak chladiva', f(v.ac) + ' bar' + (clim.prAll ? ` <small>za jazdu ${f(clim.prAll[0])}–${f(clim.prAll[1])} bar</small>` : '')) + row('Ventilátor chladiča', f(v.fan, 0) + ' %') +
     row('Ventilácia / recirkulácia / zmiešavanie', `${f(c.vent, 0)} / ${f(c.recirc, 0)} / ${f(c.mix, 0)} %`) +
     row('Rýchlosť · otáčky', `${f(v.speed, 0)} km/h · ${f(v.rpm, 0)} /min`);
-  $('#climEvents').innerHTML = clim.events.slice(0, 20).map(e => `<div class="hrow ${e.verdict[0]}"><i></i><div><b>${new Date(e.t).toLocaleTimeString('sk-SK')} · ${e.kind === 'auto' ? 'automaticky' : 'ručne'}</b><small>${e.verdict[1]}</small><small>výparník min ${f(e.evMin)} → ${f(e.evNow)} °C · tlak ${f(e.prMin)}–${f(e.prMax)} bar · ventilácia ${f(e.vent, 0)} % · ${f(e.speed, 0)} km/h</small></div></div>`).join('');
+  $('#climEvents').innerHTML = clim.events.slice(0, 20).map(e => `<div class="hrow ${e.verdict[0]}"><i></i><div><b>${new Date(e.t).toLocaleTimeString('sk-SK')} · ${e.kind === 'auto' ? 'automaticky' : 'ručne'}</b><small>${e.verdict[1]}</small><small>výparník min ${f(e.evMin)} → ${f(e.evNow)} °C · vzduch ${f(e.blMin)} → ${f(e.blNow)} °C · tlak 30 s ${f(e.prMin)}–${f(e.prMax)} bar${e.prAll ? ` (za jazdu ${f(e.prAll[0])}–${f(e.prAll[1])})` : ''} · ventilácia ${f(e.vent, 0)} % · ${f(e.speed, 0)} km/h</small></div></div>`).join('');
 }
 function climCsv() {
   if (!clim.rows.length) return flash('Zatiaľ nič nezaznamenané.');
   const n = x => x == null ? '' : String(Math.round(x * 10) / 10).replace('.', ',');
   const csv = 'cas;vyparnik_C;vyfuk_C;tlak_bar;ventilacia_pct;recirk_pct;zmiesanie_pct;ventilator_pct;rychlost;otacky;chladiva_C;znacka\n' +
     clim.rows.map(r => [new Date(r[0]).toISOString(), ...r.slice(1, 11).map(n), r[11] === 1 ? 'RUCNE' : r[11] === 2 ? 'AUTO' : ''].join(';')).join('\n') +
-    '\n\n# UDALOSTI\n' + clim.events.map(e => '# ' + new Date(e.t).toISOString() + ' ' + e.kind + ' ' + e.verdict[1]).join('\n') +
+    '\n\n# UDALOSTI\n' + clim.events.map(e => '# ' + new Date(e.t).toISOString() + ' ' + e.kind + ' ' + e.verdict[1] + ` | vyparnik ${e.evMin}->${e.evNow} vzduch ${e.blMin}->${e.blNow} tlak30s ${e.prMin}-${e.prMax} tlakJazda ${e.prAll ? e.prAll.join('-') : ''}`).join('\n') +
     '\n\n# DENNIK\n' + logLines.map(l => '# ' + l).join('\n');
   shareFile('fap-klima-' + stamp() + '.csv', csv, 'text/csv');
 }
