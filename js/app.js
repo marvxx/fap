@@ -586,6 +586,8 @@ const HEALTH = [
       return { val: `${Math.round(v.rail)} / ${Math.round(v.railReq)} bar`, st: lvl(Math.abs(d), 12, 25), note: `odchýlka ${d > 0 ? '+' : ''}${Math.round(d)} %` }; } },
   { id: 'air', short: 'Prietok vzduchu', label: 'Prietok vzduchu (prietokomer)', why: 'Výrazne menej ako požadované = špinavý prietokomer, EGR otvorený, únik. Viac = netesná hadica pred prietokomerom.',
     f: v => { if (v.air == null || v.airReq == null || !(v.rpm > 1000) || !(v.airReq > 100)) return null;
+      // 1500 mg = ECU nemá požiadavku (studený motor, EGR vypnutý) – nehodnotiť
+      if (v.airReq >= 1490) return { val: `${Math.round(v.air)} mg`, st: 'na', note: 'studený motor – ECU ešte nereguluje (EGR vypnutý)' };
       const d = smooth('air', (v.air - v.airReq) / v.airReq * 100);
       return { val: `${Math.round(v.air)} / ${Math.round(v.airReq)} mg`, st: lvl(Math.abs(d), 20, 35), note: `odchýlka ${d > 0 ? '+' : ''}${Math.round(d)} %` }; } },
   { id: 'egr', short: 'EGR ventil', label: 'EGR ventil', why: 'Na DW10 sa EGR často zanáša sadzami a zasekáva – motor stráca výkon a dymí.',
