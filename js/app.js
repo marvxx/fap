@@ -206,6 +206,7 @@ async function pollLoop() {
     if (fails >= 6) await recover();
     if (state.session && Date.now() - lastTester > 2000) { await cmd('3E'); lastTester = Date.now(); }
     if (state.explore && state.explore.ids.length) { await exploreTick(); continue; }
+    if (clim.on) { await climTick(); continue; }
     if (!state.blocksOk) await obdPoll();
     else for (const b of ECU.blocks) {
       if (!state.running) return;
@@ -384,6 +385,103 @@ async function exploreTick() {
     const known = ECU.params.find(p => p.cmd === c && p.s < idx + 2 && p.e > idx);
     return `<div class="byte ${changed ? 'chg' : ''} ${known ? 'known' : ''}" title="index ${idx}${known ? ' – ' + known.label : ''}"><i>${i}</i><b>${b}</b><span>${parseInt(b, 16)}</span>${changed ? `<em>${ex.min[c][i]}–${ex.max[c][i]}</em>` : ''}</div>`;
   }).join('') + '</div>';
+}
+
+
+// ---------- klimatizácia ----------
+// Strieda motor (6A8, blok 21CD: tlak chladiva, ventilátor) a klimatizačnú jednotku (76D: výparník, vyfukovaný vzduch, klapky).
+const clim = { on: false, rows: [], events: [], v: {}, ok: null, plain: true, opened: false, lastAuto: 0 };
+async function climHeader(h, rx) { await cmd('ATSH' + h); await cmd('ATFCSH' + h); await cmd(state.autoRx ? 'ATAR' : 'ATCRA' + rx); }
+async function climRead(b) {
+  let r = normalizeResponse(await cmd(clim.plain ? b : b + '8001'));
+  if (r.ok && r.negative && /^7F2112/.test(r.payload)) { // skús druhý tvar požiadavky
+    const r2 = normalizeResponse(await cmd(clim.plain ? b + '8001' : b));
+    if (r2.ok && !r2.negative) { clim.plain = !clim.plain; addLog('i', 'klíma: ' + b + (clim.plain ? ' bez prípony' : ' s príponou 8001')); r = r2; }
+  }
+  return r;
+}
+async function climTick() {
+  // 1) motor
+  for (const b of ['21CD', '21C9']) {
+    const r = normalizeResponse(await cmd(req(b))); noteResult(r);
+    if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = Date.now(); }
+  }
+  computeValues();
+  // 2) klimatizačná jednotka
+  await climHeader(CLIM.header, CLIM.response);
+  let got = 0;
+  for (const b of ['21C0', '21C1']) {
+    let r = await climRead(b);
+    if ((!r.ok || r.negative) && !clim.opened) { // prvý pokus neúspešný – otvor reláciu a skús znova
+      clim.opened = true; addLog('i', 'klíma neodpovedá na ' + b + ' – otváram reláciu');
+      for (const c of ['81', '10C0']) await cmd(c, 2000);
+      r = await climRead(b);
+    }
+    if (r.ok && !r.negative) { got++; for (const p of CLIM.params) if (p.cmd === b) { const x = decodeParam(p, r.resp); if (x !== null) clim.v[p.id] = x; } }
+  }
+  if (got) clim.ok = true; else if (clim.ok === null && clim.rows.length > 5) clim.ok = false;
+  await climHeader(ECU.header, ECU.response);
+  // 3) záznam
+  const v = state.values, c = clim.v, now = Date.now();
+  clim.rows.push([now, c.evap, c.blow, v.ac, c.vent, c.recirc, c.mix, v.fan, v.speed, v.rpm, v.coolant, 0]);
+  if (clim.rows.length > 30000) clim.rows.shift();
+  climAuto(now);
+  renderClim();
+}
+// automatická značka: výparník bol studený (<6 °C) a za 20 s stúpol o ≥4 °C → kompresor sa pravdepodobne vypol
+function climAuto(now) {
+  const w = clim.rows.filter(r => r[0] > now - 20000 && r[1] != null); if (w.length < 5) return;
+  const min = Math.min(...w.map(r => r[1])), cur = w[w.length - 1][1];
+  if (min < 6 && cur - min >= 4 && now - clim.lastAuto > 60000) { clim.lastAuto = now; climMark('auto'); }
+}
+function climMark(kind) {
+  const now = Date.now(); if (!clim.rows.length) return;
+  clim.rows[clim.rows.length - 1][11] = kind === 'auto' ? 2 : 1;
+  const w = clim.rows.filter(r => r[0] > now - 30000);
+  const num = i => w.map(r => r[i]).filter(x => x != null);
+  const ev = num(1), pr = num(3), bl = num(2);
+  const e = { t: now, kind, evMin: ev.length ? Math.min(...ev) : null, evNow: ev.length ? ev[ev.length - 1] : null,
+    prMin: pr.length ? Math.min(...pr) : null, prMax: pr.length ? Math.max(...pr) : null, blMin: bl.length ? Math.min(...bl) : null,
+    vent: w.length ? w[w.length - 1][4] : null, fan: w.length ? w[w.length - 1][7] : null, speed: w.length ? w[w.length - 1][8] : null };
+  e.verdict = climVerdict(e);
+  clim.events.unshift(e); addLog('i', 'klíma ' + (kind === 'auto' ? 'auto-značka' : 'značka') + ': ' + e.verdict[1]);
+  renderClim();
+}
+function climVerdict(e) {
+  if (e.evMin == null && e.prMin == null) return ['na', 'bez dát z klimatizačnej jednotky – vyhodnotiť sa nedá'];
+  if (e.prMin != null && e.prMin < 2.5) return ['bad', 'tlak chladiva veľmi nízky – pravdepodobne málo chladiva (únik)'];
+  if (e.prMax != null && e.prMax > 25) return ['bad', 'tlak chladiva veľmi vysoký – kondenzátor zanesený alebo ventilátor nechladí'];
+  if (e.evMin != null && e.evMin <= 1) return ['warn', 'výparník ~0 °C → ochrana proti zamrznutiu. Typicky upchatý kabínový filter / málo vzduchu, prípadne regulačný ventil kompresora'];
+  if (e.evMin != null && e.evMin >= 4) return ['warn', 'výparník nebol studený (' + e.evMin.toFixed(1) + ' °C), a predsa sa vyplo → podozrivý snímač teploty výparníka'];
+  return ['na', 'nejednoznačné – výparník ' + (e.evMin == null ? '–' : e.evMin.toFixed(1)) + ' °C, tlak ' + (e.prMin == null ? '–' : e.prMin.toFixed(1)) + '–' + (e.prMax == null ? '–' : e.prMax.toFixed(1)) + ' bar'];
+}
+function renderClim() {
+  const el = $('#climLive'); if (!el) return;
+  const c = clim.v, v = state.values, f = (x, d = 1) => x == null ? '–' : x.toFixed(d);
+  $('#btnClim').textContent = clim.on ? '■ Zastaviť sledovanie' : '▶ Spustiť sledovanie';
+  $('#climStat').textContent = !clim.on && !clim.rows.length ? '' :
+    (clim.ok === false ? '⚠ Klimatizačná jednotka neodpovedá (76D) – pošli mi Denník. ' : clim.ok ? 'Klimatizačná jednotka odpovedá ✓ ' : 'Hľadám klimatizačnú jednotku… ') + `· ${clim.rows.length} záznamov`;
+  const row = (l, val) => `<div class="hrow"><i></i><div><b>${l}</b><span>${val}</span></div></div>`;
+  el.innerHTML = row('Teplota výparníka', f(c.evap) + ' °C') + row('Vyfukovaný vzduch', f(c.blow) + ' °C') +
+    row('Tlak chladiva', f(v.ac) + ' bar') + row('Ventilátor chladiča', f(v.fan, 0) + ' %') +
+    row('Ventilácia / recirkulácia / zmiešavanie', `${f(c.vent, 0)} / ${f(c.recirc, 0)} / ${f(c.mix, 0)} %`) +
+    row('Rýchlosť · otáčky', `${f(v.speed, 0)} km/h · ${f(v.rpm, 0)} /min`);
+  $('#climEvents').innerHTML = clim.events.slice(0, 20).map(e => `<div class="hrow ${e.verdict[0]}"><i></i><div><b>${new Date(e.t).toLocaleTimeString('sk-SK')} · ${e.kind === 'auto' ? 'automaticky' : 'ručne'}</b><small>${e.verdict[1]}</small><small>výparník min ${f(e.evMin)} → ${f(e.evNow)} °C · tlak ${f(e.prMin)}–${f(e.prMax)} bar · ventilácia ${f(e.vent, 0)} % · ${f(e.speed, 0)} km/h</small></div></div>`).join('');
+}
+function climCsv() {
+  if (!clim.rows.length) return flash('Zatiaľ nič nezaznamenané.');
+  const n = x => x == null ? '' : String(Math.round(x * 10) / 10).replace('.', ',');
+  const csv = 'cas;vyparnik_C;vyfuk_C;tlak_bar;ventilacia_pct;recirk_pct;zmiesanie_pct;ventilator_pct;rychlost;otacky;chladiva_C;znacka\n' +
+    clim.rows.map(r => [new Date(r[0]).toISOString(), ...r.slice(1, 11).map(n), r[11] === 1 ? 'RUCNE' : r[11] === 2 ? 'AUTO' : ''].join(';')).join('\n') +
+    '\n\n# UDALOSTI\n' + clim.events.map(e => '# ' + new Date(e.t).toISOString() + ' ' + e.kind + ' ' + e.verdict[1]).join('\n') +
+    '\n\n# DENNIK\n' + logLines.map(l => '# ' + l).join('\n');
+  shareFile('fap-klima-' + stamp() + '.csv', csv, 'text/csv');
+}
+function climToggle() {
+  if (!clim.on && !state.running) return flash('Najprv sa pripoj k autu.');
+  clim.on = !clim.on;
+  if (clim.on) { clim.opened = false; if (clim.ok === false) clim.ok = null; addLog('i', 'klíma: sledovanie zapnuté'); }
+  renderClim();
 }
 
 // ---------- záznam a export ----------
@@ -794,7 +892,7 @@ actRender();
 // ---------- UI ----------
 // Prieskum a Denník sú v ponuke ⚙ (záložka tab-more) – ⚙ ostáva zvýraznené
 function showTab(id) {
-  const navId = ['tab-exp', 'tab-log'].includes(id) ? 'tab-more' : id;
+  const navId = ['tab-exp', 'tab-log', 'tab-clim'].includes(id) ? 'tab-more' : id;
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === navId));
   document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
   if (id === 'tab-log') addLog('i', 'zobrazenie denníka');
@@ -812,6 +910,9 @@ $('#btnExploreStop').onclick = stopExplore;
 $('#btnRec').onclick = toggleRec;
 $('#btnRecBak').onclick = recBak;
 $('#btnLogExp').onclick = exportLog;
+$('#btnClim').onclick = climToggle;
+$('#btnClimMark').onclick = () => clim.on ? climMark('manual') : flash('Sledovanie klímy nebeží.');
+$('#btnClimCsv').onclick = climCsv;
 showRecBak();
 $('#ecuName').textContent = ECU.name;
 if (!elm.supported) showNoBt();

@@ -133,6 +133,8 @@ function demoBuild(cmd) {
     if (m[2] === '11') return '70' + m[1] + '11';
     return '70' + m[1] + (Date.now() - (demoState.act || 0) < 3000 ? '01' : '0200');
   } }
+  if (cmd === '21C0') { const ev = 2 + 6 * Math.abs(Math.sin(s / 25)); return frame('C0', 22, put => { put(at(6), hx((ev + 6 + 40) * 10, 2)); put(at(22), hx((ev + 40) * 10, 2)); put(at(30), hx(80, 2)); put(at(46), hx(45, 1)); }); }
+  if (cmd === '21C1') return frame('C1', 6, put => { put(at(6), hx(0, 1)); put(at(8), hx(30, 1)); put(at(12), hx(20, 1)); });
   if (cmd === '14FF00') { demoState.cleared = true; return '54FF00'; }
   if (cmd === '17FF00' && !demoState.cleared) return '5702047007047108';
   if (cmd === '17FF00') return '57 00'.replace(' ', '');

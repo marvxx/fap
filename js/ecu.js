@@ -175,3 +175,18 @@ function calFrom(resp21FE, resp2180) {
   }
   return null;
 }
+
+// Klimatizačná jednotka (automatická klíma): KWP na CAN 76D → 66D, bloky BEZ prípony 8001.
+// Pozície ako pri motore (reťazec "LL" + payload). Neoverené na aute.
+const CLIM = {
+  header: '76D', response: '66D',
+  params: [
+    { id: 'blow',   cmd: '21C0', s: 6,  e: 10, f: 0.1, o: -40, unit: '°C', label: 'Vyfukovaný vzduch (vodič)' },
+    { id: 'evap',   cmd: '21C0', s: 22, e: 26, f: 0.1, o: -40, unit: '°C', label: 'Teplota výparníka' },
+    { id: 'sun',    cmd: '21C0', s: 30, e: 34, f: 0.5, o: 0,   unit: '%',  label: 'Slnečný snímač' },
+    { id: 'vent',   cmd: '21C0', s: 46, e: 48, f: 1,   o: 0,   unit: '%',  label: 'Požadovaná ventilácia' },
+    { id: 'recirc', cmd: '21C1', s: 6,  e: 8,  f: 1,   o: 0,   unit: '%',  label: 'Klapka recirkulácie' },
+    { id: 'distr',  cmd: '21C1', s: 8,  e: 10, f: 1,   o: 0,   unit: '%',  label: 'Rozdeľovač vzduchu' },
+    { id: 'mix',    cmd: '21C1', s: 12, e: 14, f: 1,   o: 0,   unit: '%',  label: 'Zmiešavacia klapka (vodič)' },
+  ],
+};
