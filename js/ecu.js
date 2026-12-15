@@ -29,7 +29,7 @@ const ECU = {
     { id: 'gear',     g: 'eng', cmd: '21CC', s: 25, e: 26, f: 1,    o: 0,   unit: '',     label: 'Zaradený prevodový stupeň' },
     { id: 'pedal',    g: 'eng', cmd: '21C9', s: 12, e: 14, f: 1,    o: 0,   unit: '%',    label: 'Plynový pedál', max: 100 },
     { id: 'coolant',  g: 'eng', cmd: '21CD', s: 12, e: 14, f: 1,    o: -50, unit: '°C',   label: 'Chladiaca kvapalina', max: 120 },
-    { id: 'oilTemp',  g: 'eng', cmd: '21CD', s: 30, e: 32, f: 1,    o: -50, unit: '°C',   label: 'Teplota oleja' },
+    { id: 'oilTemp',  g: 'eng', cmd: '21CD', s: 30, e: 32, f: 1,    o: -50, unit: '°C',   label: 'Teplota oleja (≈ chladiaca, odhad ECU)' },
     { id: 'fuelTemp', g: 'eng', cmd: '21C9', s: 62, e: 64, f: 1,    o: -50, unit: '°C',   label: 'Teplota paliva' },
     { id: 'mafTemp',  g: 'eng', cmd: '21CA', s: 14, e: 16, f: 1,    o: -50, unit: '°C',   label: 'Teplota vzduchu (prietokomer)' },
     { id: 'manTemp',  g: 'eng', cmd: '21CA', s: 16, e: 18, f: 1,    o: -50, unit: '°C',   label: 'Teplota v sacom potrubí' },

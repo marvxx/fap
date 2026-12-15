@@ -257,8 +257,8 @@ function render() {
   $('#gaugeArc').style.strokeDashoffset = 314 - 314 * pct / 100;
   $('#gaugeArc').style.opacity = t == null ? 0 : 1;
   $('#gaugeArc').style.stroke = rOn || t >= 500 ? 'var(--bad)' : t >= 350 ? 'var(--warn)' : 'var(--ok)';
-  $('#tempVal').textContent = t == null ? '–' : Math.round(t);
-  $('#tempTxt').textContent = t == null ? 'čakám na dáta' : rOn ? 'REGENERÁCIA BEŽÍ' : t < 100 ? 'studený filter' : t < 350 ? 'bežná prevádzka' : t < 500 ? 'horúci filter' : 'veľmi horúci – možná regenerácia';
+  $('#tempVal').textContent = t == null ? '–' : t <= 100 ? '≤100' : Math.round(t);
+  $('#tempTxt').textContent = t == null ? 'čakám na dáta' : rOn ? 'REGENERÁCIA BEŽÍ' : t <= 100 ? 'studený filter (pod 100 °C ECU nehlási)' : t < 350 ? 'bežná prevádzka' : t < 500 ? 'horúci filter' : 'veľmi horúci – možná regenerácia';
   $('#sootG').textContent = v.sootG == null ? '–' : v.sootG.toFixed(2);
   $('#sootBar').style.width = v.sootG == null ? '0%' : Math.min(100, v.sootG / 6 * 100) + '%';
   $('#dp').textContent = fmt(v.dp);
@@ -574,7 +574,7 @@ const HEALTH = [
     f: v => v.coolant == null ? null : { val: Math.round(v.coolant) + ' °C', st: v.coolant >= 108 ? 'bad' : v.coolant >= 102 ? 'warn' : (v.speed > 50 && v.coolant < 70 && state.runMin > 15) ? 'warn' : 'ok',
       note: v.speed > 50 && v.coolant < 70 && state.runMin > 15 ? 'po 15 min jazdy stále studený – termostat?' : '' } },
   { id: 'oilT', short: 'Teplota oleja', label: 'Teplota oleja', why: 'Nad ~125 °C olej stráca mazacie vlastnosti (turbo, ložiská).',
-    f: v => v.oilTemp == null ? null : { val: Math.round(v.oilTemp) + ' °C', st: lvl(v.oilTemp, 120, 130) } },
+    f: v => v.oilTemp == null ? null : { val: Math.round(v.oilTemp) + ' °C', st: lvl(v.oilTemp, 120, 130), note: v.coolant != null && Math.abs(v.oilTemp - v.coolant) < 1 ? 'ECU hlási rovnako ako chladiacu kvapalinu – nie je to samostatný snímač' : '' } },
   { id: 'boost', short: 'Plniaci tlak', label: 'Plniaci tlak (turbo)', why: 'Nižší ako požadovaný = netesná hadica/medzichladič, turbo, geometria. Vyšší = zaseknutá geometria – motor prejde do núdzového režimu.',
     f: v => { if (v.boost == null || v.boostReq == null) return null;
       const ok = v.rpm > 1500 && v.boostReq > 1300 && v.pedal > 30;
