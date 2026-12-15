@@ -452,7 +452,8 @@ function climVerdict(e) {
   // Kabínový filter a odtok výparníka sú vymenené/skontrolované – ako príčinu ich neuvádzame.
   const f = x => x == null ? '–' : x.toFixed(1);
   if (e.evMin == null && e.prMin == null) return ['na', 'bez dát z klimatizačnej jednotky – vyhodnotiť sa nedá'];
-  if (e.prMin != null && e.prMin < 2.5) return ['bad', `tlak chladiva veľmi nízky (${f(e.prMin)} bar) – málo chladiva (zlá náplň po otvorení okruhu alebo únik)`];
+  // nízky tlak má zmysel len pri bežiacom kompresore (výparník chladí); pri stojacom je to len statický tlak závislý od teploty
+  if (e.prMin != null && e.prMin < 2.5 && e.evMin != null && e.evMin < 10) return ['bad', `tlak chladiva veľmi nízky (${f(e.prMin)} bar) – málo chladiva (zlá náplň po otvorení okruhu alebo únik)`];
   if (e.prMax != null && e.prMax > 25) return ['bad', `tlak chladiva veľmi vysoký (${f(e.prMax)} bar) – priveľa chladiva po plnení, alebo ventilátor/kondenzátor nechladí`];
   if (e.evMin != null && e.evMin <= 1) {
     const gap = e.blMin != null ? e.blMin - e.evMin : null;
