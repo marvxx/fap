@@ -29,11 +29,13 @@ h3 { margin: 0 0 8px; font-size: 15px; }
 .gauge circle { fill: none; stroke-width: 10; }
 .gauge .track { stroke: #23272e; }
 .gauge .arc { stroke: var(--ok); stroke-linecap: round; stroke-dasharray: 314; stroke-dashoffset: 314; transition: stroke-dashoffset .8s, stroke .5s; }
+.gwrap { position: relative; display: grid; place-items: center; }
 .gauge-txt { position: absolute; text-align: center; }
 .big { font-size: 56px; font-weight: 700; letter-spacing: -2px; line-height: 1; }
 .big small { font-size: 22px; color: var(--mut); margin-left: 2px; letter-spacing: 0; }
 .lbl { color: var(--mut); font-size: 12px; }
 .state { margin-top: 6px; font-weight: 600; font-size: 13px; }
+.hero > .state { margin-top: 12px; font-size: 15px; text-align: center; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .num { font-size: 24px; white-space: nowrap; font-weight: 700; margin-top: 4px; }
 .num small { white-space: nowrap; font-size: 13px; color: var(--mut); font-weight: 500; }

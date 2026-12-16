@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=33">
+<link rel="stylesheet" href="css/app.css?v=34">
 </head>
 <body>
 <header>
@@ -50,15 +50,17 @@
 <main>
   <section id="tab-fap">
     <div class="card hero">
-      <svg viewBox="0 0 120 120" class="gauge">
-        <circle cx="60" cy="60" r="50" class="track"/>
-        <circle cx="60" cy="60" r="50" id="gaugeArc" class="arc"/>
-      </svg>
-      <div class="gauge-txt">
-        <div class="big"><span id="tempVal">–</span><small>°C</small></div>
-        <div class="lbl">teplota FAP</div>
-        <div id="tempTxt" class="state">čakám na dáta</div>
+      <div class="gwrap">
+        <svg viewBox="0 0 120 120" class="gauge">
+          <circle cx="60" cy="60" r="50" class="track"/>
+          <circle cx="60" cy="60" r="50" id="gaugeArc" class="arc"/>
+        </svg>
+        <div class="gauge-txt">
+          <div class="big"><span id="tempVal">–</span><small>°C</small></div>
+          <div class="lbl">teplota FAP</div>
+        </div>
       </div>
+      <div id="tempTxt" class="state">čakám na dáta</div>
     </div>
 
     <div class="card regenbox" id="regenBox">
@@ -236,9 +238,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=33"></script>
-<script src="js/ecu.js?v=33"></script>
-<script src="js/elm.js?v=33"></script>
-<script src="js/app.js?v=33"></script>
+<script src="js/dtc.js?v=34"></script>
+<script src="js/ecu.js?v=34"></script>
+<script src="js/elm.js?v=34"></script>
+<script src="js/app.js?v=34"></script>
 </body>
 </html>
