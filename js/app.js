@@ -551,6 +551,36 @@ function climToggle() {
   renderClim();
 }
 
+
+// Jednorazové hľadanie klimatizačnej jednotky: skúsi kandidátne adresy (len čítanie identifikácie) a vypíše, kto sa ozve.
+// ATH1 počas skenu ukáže CAN ID odpovede, aby bolo vidno aj odpoveď z nečakanej adresy.
+const CLIM_CANDS = [['76D', '66D'], ['76D', '64D'], ['76D', '68D'], ['76D', ''], ['752', '652'], ['6AD', '68D'], ['772', '672'], ['6A9', '689']];
+async function climScan() {
+  if (!state.running) return flash('Najprv sa pripoj k autu (motor beží alebo kľúč ON).');
+  if (clim.on) return flash('Najprv zastav sledovanie klímy.');
+  const out = $('#climScanOut'); out.textContent = 'Hľadám… (asi 30 s)';
+  state.running = false; await elm.queue;
+  const lines = [];
+  try {
+    await cmd('ATH1');
+    for (const [h, rx] of CLIM_CANDS) {
+      await cmd('ATSH' + h); await cmd('ATFCSH' + h); await cmd(rx ? 'ATCRA' + rx : 'ATAR');
+      for (const q of ['2180', '21C0', '3E00']) {
+        const r = (await cmd(q, 1500)).replace(/[\r\n>]+/g, ' ').trim();
+        const ok = r && !/NO ?DATA|STOPPED|\?|ERROR/i.test(r);
+        lines.push(`${h}→${rx || 'auto'} ${q}: ${ok ? '✓ ' + r.slice(0, 60) : '–'}`);
+        if (ok) addLog('i', `klíma sken: ${h}/${rx || 'auto'} ${q} → ${r}`);
+        out.textContent = lines.join('\n');
+      }
+    }
+  } finally {
+    await cmd('ATH0'); await cmd('ATSH' + ECU.header); await cmd('ATFCSH' + ECU.header); await cmd(state.autoRx ? 'ATAR' : 'ATCRA' + ECU.response);
+    state.running = true; pollLoop();
+  }
+  const hit = lines.filter(l => l.includes('✓'));
+  out.textContent = (hit.length ? `Odpovedalo ${hit.length}× – pošli mi Denník.\n` : 'Nikto z kandidátov neodpovedal – pošli mi Denník.\n') + lines.join('\n');
+}
+
 // ---------- záznam a export ----------
 function toggleRec() {
   state.recording = !state.recording;
@@ -981,6 +1011,7 @@ $('#btnLogExp').onclick = exportLog;
 $('#btnClim').onclick = climToggle;
 $('#btnClimMark').onclick = () => clim.on ? climMark('manual') : flash('Sledovanie klímy nebeží.');
 $('#btnClimCsv').onclick = climCsv;
+$('#btnClimScan').onclick = climScan;
 showRecBak();
 $('#ecuName').textContent = ECU.name;
 if (!elm.supported) showNoBt();
