@@ -95,9 +95,9 @@ async function initElm() {
   // poradie ako vo FAPlite: ATAL, ATV1 (premenlivá dĺžka CAN rámca – PSA), 81 (StartCommunication), 1003
   const startComm = async () => { await cmd('81', 3000); await cmd('1003', 3000); state.session = true; };
   const steps = [
-    ['ATV1 + 81/1003 (ako FAPlite)', async () => { await cmd('ATAL'); await cmd('ATV1'); await startComm(); }],
-    ['ATV0 + 81/1003', async () => { await cmd('ATV0'); await startComm(); }],
-    ['ATV1 bez filtra', async () => { await cmd('ATV1'); await cmd('ATAR'); state.autoRx = true; await startComm(); }],
+    ['ATV1 + 81/1003 (ako FAPlite)', async () => { await cmd('ATAL'); await cmd('ATV1'); state.engV = 'ATV1'; await startComm(); }],
+    ['ATV0 + 81/1003', async () => { await cmd('ATV0'); state.engV = 'ATV0'; await startComm(); }],
+    ['ATV1 bez filtra', async () => { await cmd('ATV1'); state.engV = 'ATV1'; await cmd('ATAR'); state.autoRx = true; await startComm(); }],
     ['relácia 10C0', async () => { await cmd('10C0', 3000); state.session = true; }],
     ['relácia 1081', async () => { await cmd('1081', 3000); state.session = true; }],
     ['adresa 6A9', async () => { await cmd('ATSH6A9'); await cmd('ATFCSH6A9'); ECU.header = '6A9'; }],
@@ -391,7 +391,10 @@ async function exploreTick() {
 // ---------- klimatizácia ----------
 // Strieda motor (6A8, blok 21CD: tlak chladiva, ventilátor) a klimatizačnú jednotku (76D: výparník, vyfukovaný vzduch, klapky).
 const clim = { on: false, rows: [], events: [], v: {}, ok: null, plain: true, opened: false, lastAuto: 0 };
-async function climHeader(h, rx) { await cmd('ATSH' + h); await cmd('ATFCSH' + h); await cmd(state.autoRx ? 'ATAR' : 'ATCRA' + rx); }
+async function climHeader(h, rx, v) { await cmd('ATSH' + h); await cmd('ATFCSH' + h); await cmd(state.autoRx && h === ECU.header ? 'ATAR' : 'ATCRA' + rx); if (v) await cmd(v); }
+// podľa FAP: klíma 76D sa otvára 81 + 1003 (10C0 je len pre K-line), keepalive 3E, ATV0/ATV1 sa prepína pri zlyhaní
+clim.vmode = localStorage.getItem('fapClimV') || 'ATV1'; clim.miss = 0;
+async function climOpen() { addLog('i', 'klíma: otváram reláciu (' + clim.vmode + ', 81, 1003)'); await cmd('81', 2000); await cmd('1003', 2000); clim.opened = true; }
 async function climRead(b) {
   let r = normalizeResponse(await cmd(clim.plain ? b : b + '8001'));
   if (r.ok && r.negative && /^7F2112/.test(r.payload)) { // skús druhý tvar požiadavky
@@ -409,19 +412,21 @@ async function climTick() {
   }
   computeValues();
   // 2) klimatizačná jednotka
-  await climHeader(CLIM.header, CLIM.response);
+  await climHeader(CLIM.header, CLIM.response, clim.vmode);
+  if (!clim.opened) await climOpen(); else await cmd('3E');
   let got = 0;
   for (const b of ['21C0', '21C1']) {
-    let r = await climRead(b);
-    if ((!r.ok || r.negative) && !clim.opened) { // prvý pokus neúspešný – otvor reláciu a skús znova
-      clim.opened = true; addLog('i', 'klíma neodpovedá na ' + b + ' – otváram reláciu');
-      for (const c of ['81', '10C0']) await cmd(c, 2000);
-      r = await climRead(b);
-    }
+    const r = await climRead(b);
     if (r.ok && !r.negative) { got++; for (const p of CLIM.params) if (p.cmd === b) { const x = decodeParam(p, r.resp); if (x !== null) clim.v[p.id] = x; } }
   }
-  if (got) clim.ok = true; else if (clim.ok === null && clim.rows.length > 5) clim.ok = false;
-  await climHeader(ECU.header, ECU.response);
+  if (got) { clim.ok = true; clim.miss = 0; try { localStorage.setItem('fapClimV', clim.vmode); } catch {} }
+  else if (++clim.miss >= 3) { // 3 cykly ticho → druhý režim ATV a nová relácia
+    clim.miss = 0; clim.tries = (clim.tries || 0) + 1;
+    clim.vmode = clim.vmode === 'ATV1' ? 'ATV0' : 'ATV1'; clim.opened = false;
+    addLog('i', 'klíma neodpovedá – skúšam ' + clim.vmode);
+    if (clim.tries >= 4 && clim.ok !== true) clim.ok = false;
+  }
+  await climHeader(ECU.header, ECU.response, state.engV || 'ATV0');
   // 3) záznam
   const v = state.values, c = clim.v, now = Date.now();
   clim.rows.push([now, c.evap, c.blow, v.ac, c.vent, c.recirc, c.mix, v.fan, v.speed, v.rpm, v.coolant, 0, v.mafTemp]);
@@ -547,38 +552,40 @@ function climCsv() {
 function climToggle() {
   if (!clim.on && !state.running) return flash('Najprv sa pripoj k autu.');
   clim.on = !clim.on;
-  if (clim.on) { clim.opened = false; if (clim.ok === false) clim.ok = null; addLog('i', 'klíma: sledovanie zapnuté'); }
+  if (clim.on) { clim.opened = false; clim.miss = 0; clim.tries = 0; if (clim.ok === false) clim.ok = null; addLog('i', 'klíma: sledovanie zapnuté'); }
   renderClim();
 }
 
 
 // Jednorazové hľadanie klimatizačnej jednotky: skúsi kandidátne adresy (len čítanie identifikácie) a vypíše, kto sa ozve.
 // ATH1 počas skenu ukáže CAN ID odpovede, aby bolo vidno aj odpoveď z nečakanej adresy.
-const CLIM_CANDS = [['76D', '66D'], ['76D', '64D'], ['76D', '68D'], ['76D', ''], ['752', '652'], ['6AD', '68D'], ['772', '672'], ['6A9', '689']];
+const CLIM_CANDS = [['76D', '66D'], ['6A8', '688'], ['765', '665'], ['6AD', '68D'], ['6B5', '695'], ['6C1', '601'], ['75F', '65F'], ['760', '660'], ['6A9', '689']];
 async function climScan() {
   if (!state.running) return flash('Najprv sa pripoj k autu (motor beží alebo kľúč ON).');
   if (clim.on) return flash('Najprv zastav sledovanie klímy.');
-  const out = $('#climScanOut'); out.textContent = 'Hľadám… (asi 30 s)';
+  const out = $('#climScanOut'); out.textContent = 'Hľadám… (asi 1 minúta)';
   state.running = false; await elm.queue;
-  const lines = [];
+  const lines = [], good = r => r && !/NO ?DATA|STOPPED|\?|ERROR|^\s*$/i.test(r);
+  const q = async c => (await cmd(c, 900)).replace(/[\r\n>]+/g, ' ').trim();
   try {
     await cmd('ATH1');
-    for (const [h, rx] of CLIM_CANDS) {
-      await cmd('ATSH' + h); await cmd('ATFCSH' + h); await cmd(rx ? 'ATCRA' + rx : 'ATAR');
-      for (const q of ['2180', '21C0', '3E00']) {
-        const r = (await cmd(q, 1500)).replace(/[\r\n>]+/g, ' ').trim();
-        const ok = r && !/NO ?DATA|STOPPED|\?|ERROR/i.test(r);
-        lines.push(`${h}→${rx || 'auto'} ${q}: ${ok ? '✓ ' + r.slice(0, 60) : '–'}`);
-        if (ok) addLog('i', `klíma sken: ${h}/${rx || 'auto'} ${q} → ${r}`);
-        out.textContent = lines.join('\n');
-      }
+    for (const [h, rx] of CLIM_CANDS) for (const v of ['ATV1', 'ATV0']) {
+      await climHeader(h, rx, v);
+      let r = await q('2180'), how = '2180';
+      if (!good(r)) { await q('81'); await q('1003'); r = await q('2180'); how = '81+1003+2180'; }
+      let r2 = good(r) ? await q('21FE') : '';
+      lines.push(`${h}→${rx} ${v}: ${good(r) ? '✓ ' + how + ' ' + r.slice(0, 50) + (good(r2) ? ' | 21FE ✓' : '') : '–'}`);
+      if (good(r)) addLog('i', `sken ${h}/${rx} ${v} ${how} → ${r} | 21FE → ${r2}`);
+      if (h === '76D' && good(r)) { const c0 = await q('21C0'); lines.push(`   76D 21C0: ${good(c0) ? '✓ ' + c0.slice(0, 50) : '–'}`); addLog('i', 'sken 76D 21C0 → ' + c0); if (good(c0) && !/7F/.test(c0)) { clim.vmode = v; try { localStorage.setItem('fapClimV', v); } catch {} } }
+      out.textContent = lines.join('\n');
     }
   } finally {
-    await cmd('ATH0'); await cmd('ATSH' + ECU.header); await cmd('ATFCSH' + ECU.header); await cmd(state.autoRx ? 'ATAR' : 'ATCRA' + ECU.response);
+    await cmd('ATH0'); await climHeader(ECU.header, ECU.response, state.engV || 'ATV0');
+    if (state.session && state.startComm) await state.startComm();
     state.running = true; pollLoop();
   }
   const hit = lines.filter(l => l.includes('✓'));
-  out.textContent = (hit.length ? `Odpovedalo ${hit.length}× – pošli mi Denník.\n` : 'Nikto z kandidátov neodpovedal – pošli mi Denník.\n') + lines.join('\n');
+  out.textContent = (hit.length ? `Odpovedalo ${hit.length}× – pošli mi Denník.\n` : 'Nikto neodpovedal – pošli mi Denník.\n') + lines.join('\n');
 }
 
 // ---------- záznam a export ----------
