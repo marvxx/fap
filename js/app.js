@@ -259,7 +259,7 @@ function render() {
   $('#gaugeArc').style.opacity = t == null ? 0 : 1;
   $('#gaugeArc').style.stroke = rOn || t >= 500 ? 'var(--bad)' : t >= 350 ? 'var(--warn)' : 'var(--ok)';
   $('#tempVal').textContent = t == null ? '–' : t <= 100 ? '≤100' : Math.round(t);
-  $('#tempTxt').textContent = t == null ? 'čakám na dáta' : rOn ? 'REGENERÁCIA BEŽÍ' : t <= 100 ? 'studený filter (pod 100 °C ECU nehlási)' : t < 350 ? 'bežná prevádzka' : t < 500 ? 'horúci filter' : 'veľmi horúci – možná regenerácia';
+  $('#tempTxt').textContent = t == null ? 'čakám na dáta' : rOn ? 'REGENERÁCIA BEŽÍ' : t <= 100 ? '' : t < 350 ? 'bežná prevádzka' : t < 500 ? 'horúci filter' : 'veľmi horúci – možná regenerácia';
   $('#sootG').textContent = v.sootG == null ? '–' : v.sootG.toFixed(2);
   $('#sootBar').style.width = v.sootG == null ? '0%' : Math.min(100, v.sootG / 6 * 100) + '%';
   $('#dp').textContent = fmt(v.dp);
@@ -968,6 +968,7 @@ function showTab(id) {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => showTab(b.dataset.go));
 $('#btnConnect').onclick = () => start(false);
+$('#btnPickAll').onclick = () => { if (state.running) return flash('Najprv sa odpoj.'); elm.pickAll = true; start(false); };
 $('#btnDemo').onclick = () => start(true);
 $('#btnStop').onclick = stop;
 $('#btnScan').onclick = scanIds;

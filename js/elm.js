@@ -30,9 +30,17 @@ class Elm {
   }
 
   async connect(dev) {
-    const d = dev || await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
+    let d = dev;
+    if (!d) {
+      // Bez povolenia na pamätanie (Bluefy) treba výber – zúžime ho na OBD adaptéry, aby stačilo jedno klepnutie.
+      const saved = localStorage.getItem('fapDevName');
+      const filters = [{ namePrefix: 'IOS-Vlink' }, { namePrefix: 'vLink' }, { namePrefix: 'V-LINK' }, { namePrefix: 'Vgate' }, { namePrefix: 'OBD' }, { namePrefix: 'ELM' }, { namePrefix: 'Android-Vlink' }];
+      if (saved && !filters.some(f => saved.startsWith(f.namePrefix))) filters.unshift({ name: saved });
+      d = await navigator.bluetooth.requestDevice(this.pickAll ? { acceptAllDevices: true, optionalServices: BLE_SERVICES } : { filters, optionalServices: BLE_SERVICES });
+      this.pickAll = false;
+    }
     if (d !== this.device) { this.device = d; d.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect()); }
-    try { localStorage.setItem('fapDevId', d.id); } catch {}
+    try { localStorage.setItem('fapDevId', d.id); if (d.name) localStorage.setItem('fapDevName', d.name); } catch {}
     const server = await Promise.race([d.gatt.connect(), new Promise((_, rej) => setTimeout(() => rej(new Error('adaptér sa neozval')), 12000))]);
     let notify = null, write = null;
     for (const uuid of BLE_SERVICES) {
