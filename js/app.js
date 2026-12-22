@@ -16,7 +16,8 @@ async function cmd(c, timeout) {
   addLog('tx', c);
   const r = await elm.send(c, timeout);
   addLog('rx', r.replace(/[\r\n]+/g, ' | '));
-  if (state.recording) state.rec.push([Date.now(), c, r.replace(/[\r\n]+/g, ' ')]);
+  const row = [Date.now(), c, r.replace(/[\r\n]+/g, ' ')];
+  boxPush(row); if (state.recording) state.rec.push(row);
   return r;
 }
 
@@ -89,7 +90,7 @@ async function connectNow(demo, dev) {
     if (state.userStop) { elm.disconnect(); return; }
     if (!elm.demo && elm.device && elm.device.gatt && !elm.device.gatt.connected) throw new Error('spojenie sa prerušilo počas nastavovania');
     state.linkUp = true;
-    toggleButtons(true);
+    toggleButtons(true); $('#bakBar').hidden = true;
     resumePoll();
   } catch (e) {
     addLog('i', 'Chyba: ' + e.message);
@@ -378,7 +379,7 @@ function render() {
     $('#regenTxt').className = 'regen ' + (rOn ? 'bad' : '');
   } else { $('#regenTxt').textContent = 'čakám na dáta'; $('#regenTxt').className = 'regen'; }
   const [rt] = regenText(); $('#regenNext').textContent = regenNext(v); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
-  renderChart(); renderRegens(); renderNight(); renderHealth(); renderTrips(); renderStarts(); renderFaults(); renderExtras();
+  renderChart(); renderRegens(); renderNight(); renderHealth(); renderTrips(); renderStarts(); renderFaults(); renderExtras(); renderDrive();
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
@@ -692,10 +693,10 @@ async function climScan() {
 // ---------- záznam a export ----------
 // Záloha rozbehnutého záznamu ide do IndexedDB (localStorage má len ~5 MB spoločných pre všetky appky na adrese).
 // Každých 20 s sa pripíše len to nové. s = začiatok záznamu, aby sa staré prerušené záznamy nemiešali s novým.
-const recDb = {
+const mkDb = name => ({
   open() {
     return this.p = this.p || new Promise((ok, no) => {
-      const q = indexedDB.open('fap-monitor', 1);
+      const q = indexedDB.open(name, 1);
       q.onupgradeneeded = () => q.result.createObjectStore('rec', { autoIncrement: true });
       q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
     }).catch(e => { this.p = null; throw e; });
@@ -708,7 +709,8 @@ const recDb = {
   all() { return this.run('readonly', o => o.getAll()); },
   // zmaže len záznamy, ktoré vyhovujú (nikdy nie práve bežiaci)
   drop(test) { return this.run('readwrite', o => { const q = o.openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return; if (test(c.value.s)) c.delete(); c.continue(); }; }); },
-};
+});
+const recDb = mkDb('fap-monitor'), boxDb = mkDb('fap-monitor-box');
 const recState = { saved: 0, busy: null };
 async function recFlush() {
   if (!state.recording || elm.demo || recState.busy) return recState.busy;
@@ -756,10 +758,10 @@ async function shareFile(name, text, type) {
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); return true;
 }
-function exportRec(rec) {
+function exportRec(rec, name = 'fap-zaznam-') {
   const csv = 'cas;prikaz;odpoved\n' + rec.map(r => `${new Date(r[0]).toISOString()};${r[1]};${r[2]}`).join('\n')
     + '\n\n# DENNIK\n' + logLines.map(l => '# ' + l).join('\n');
-  return shareFile('fap-zaznam-' + stamp() + '.csv', csv, 'text/csv');
+  return shareFile(name + stamp() + '.csv', csv, 'text/csv');
 }
 function exportLog() {
   const head = ['FAP Monitor – denník', 'čas: ' + new Date().toISOString(), 'ECU ID: ' + ($('#ecuId').textContent || '–'),
@@ -804,7 +806,7 @@ function trackRegen() {
   if (curRegen && v.rpm != null && v.rpm < 300) { curRegen.intr = true; return closeRegen(save, false); }
   if (v.regenOn === 1 && !curRegen && !(v.rpm < 500)) {
     curRegen = { start: now, end: now, km0: v.fapKm, km1: v.fapKm, soot0: v.sootG, soot1: v.sootG, tMax: v.fapTemp || 0, dpMax: v.dp || 0, partial: !hist.length || (hist[hist.length - 1] && hist[hist.length - 1][3] === 1) };
-    addLog('i', 'Regenerácia začala'); beep('start');
+    addLog('i', 'Regenerácia začala'); beep('start'); boxEvent('Regenerácia', 45 * 60000);
   }
   if (curRegen) {
     const cut = now - curRegen.end > 60000; // výpadok alebo vypnutý motor – koniec sme nevideli
@@ -818,6 +820,7 @@ function trackRegen() {
 }
 function closeRegen(save, cut) {
   if (cut) curRegen.cut = true;
+  boxEnd(60000);
   const intr = curRegen.intr;
   regens.unshift(curRegen); regens = regens.slice(0, 200); curRegen = null;
   if (save) { store('fapRegens', regens); localStorage.removeItem('fapCurRegen'); }
@@ -1007,7 +1010,7 @@ async function backupSave() {
   if (elm.demo) return flash('V ukážke sa nezálohuje.');
   const data = { long: longH, regens, trips, starts, faults, service: svc, fuelK, regenAt: +localStorage.getItem('fapRegenAt') || null };
   if (!longH.length && !regens.length && !trips.length && !starts.length && !faults.length && !svc.odo && !svc.log.length && !svc.items.some(i => i.lastT || i.lastKm != null)) return flash('Zatiaľ nie je čo zálohovať.');
-  if (await shareFile('fap-zaloha-' + stamp() + '.txt', JSON.stringify({ app: BAK_TAG, v: 1, created: Date.now(), data }), 'text/plain')) { localStorage.setItem('fapBakAt', Date.now()); renderBackup(); }
+  if (await shareFile('fap-zaloha-' + stamp() + '.txt', JSON.stringify({ app: BAK_TAG, v: 1, created: Date.now(), data }), 'text/plain')) { localStorage.setItem('fapBakAt', Date.now()); $('#bakBar').hidden = true; renderBackup(); }
 }
 // Súbor zvonka: prevezmú sa len známe polia správneho typu.
 function backupClean(d) {
@@ -1124,9 +1127,10 @@ function endTrip() {
     trips.unshift(trip); trips = trips.slice(0, 300);
     if (!trip.demo) store('fapTrips', trips);
     addLog('i', 'Jazda uložená do histórie');
+    tripSummary(trip);
   }
   if (!trip.demo) localStorage.removeItem('fapTripCur');
-  trip = null;
+  trip = null; renderSum();
 }
 function trackTrip(v) {
   const now = Date.now(), run = v.rpm > 500;
@@ -1204,7 +1208,7 @@ $('#night').onclick = () => {
 };
 document.addEventListener('pointerdown', () => { lastTouch = Date.now(); }, true);
 setInterval(() => {
-  if (nightOn && $('#night').hidden && Date.now() - lastTouch > 20000) showNight(true);
+  if (nightOn && $('#drive').hidden && $('#night').hidden && Date.now() - lastTouch > 20000) showNight(true);
   renderNight();
   if (awakeVid && awakeVid.paused && !(wakeLock && !wakeLock.released)) awakeVid.play().catch(() => {}); // iOS video občas zastaví
 }, 2000);
@@ -1279,7 +1283,7 @@ function noteFaults() {
   }
   faults = faults.slice(0, 200);
   if (!elm.demo) store('fapFaults', faults);
-  if (loud.length) { addLog('i', 'Nová chyba: ' + loud.map(d => d.code).join(', ')); beep('dtc'); $('#alertBar').textContent = '⚠ Nová chyba motora: ' + loud.map(d => d.code + ' ' + d.text).join(' · ') + ' – ťukni pre podrobnosti'; $('#alertBar').hidden = false; }
+  if (loud.length) { addLog('i', 'Nová chyba: ' + loud.map(d => d.code).join(', ')); beep('dtc'); boxEvent('Chyba ' + loud.map(d => d.code).join(', '), 120000); $('#alertBar').textContent = '⚠ Nová chyba motora: ' + loud.map(d => d.code + ' ' + d.text).join(' · ') + ' – ťukni pre podrobnosti'; $('#alertBar').hidden = false; }
 }
 function renderFaults() {
   const box = $('#faultHist'); if (!box) return;
@@ -1334,11 +1338,13 @@ actRender();
 // ---------- UI ----------
 // Prieskum a Denník sú v ponuke ⚙ (záložka tab-more) – ⚙ ostáva zvýraznené
 function showTab(id) {
-  const navId = ['tab-exp', 'tab-log', 'tab-clim', 'tab-svc'].includes(id) ? 'tab-more' : id;
+  const navId = ['tab-exp', 'tab-log', 'tab-clim', 'tab-svc', 'tab-box'].includes(id) ? 'tab-more' : id;
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === navId));
   document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
   if (id === 'tab-more') renderBackup();
   if (id === 'tab-svc') renderService();
+  if (id === 'tab-box') renderBox();
+  if (id === 'tab-health') renderMonths();
   if (id === 'tab-log') addLog('i', 'zobrazenie denníka');
   window.scrollTo(0, 0);
 }
@@ -1360,7 +1366,7 @@ $('#btnClimMark').onclick = () => clim.on ? climMark('manual') : flash('Sledovan
 $('#btnClimCsv').onclick = climCsv;
 $('#btnClimScan').onclick = climScan;
 showRecBak();
-extrasInit();
+extrasInit(); driveInit();
 $('#btnBak').onclick = backupSave;
 setSound(snd.on);
 $('#btnSound').onclick = () => { setSound(!snd.on); soundUnlock(); };

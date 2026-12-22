@@ -124,3 +124,16 @@ input.short { flex: 1; min-width: 0; width: auto; font-size: 16px; }
 .svc > summary { list-style: none; cursor: pointer; } .svc > summary::-webkit-details-marker { display: none; }
 .svcform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .svcform label { font-size: 12px; color: var(--mut); min-width: 0; } .svcform input { font-size: 16px; min-width: 0; }
 details > summary { padding: 4px 0; }
+.flash.sum { cursor: pointer; background: #14241d; color: #a9e3c8; }
+#drive { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; flex-direction: column; padding: calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); user-select: none; -webkit-user-select: none; }
+#drive[hidden] { display: none; }
+#drive.bad { background: #8f1010; } #drive.regen { background: #4a2f00; }
+#dMsg { min-height: 34px; font-size: 21px; font-weight: 700; text-align: center; padding: 2px 6px 8px; }
+#drive.off #dMsg { color: var(--mut); }
+#dTiles { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+#dTiles button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: 4px; border-radius: 16px; background: #14171b; border-color: #262a31; }
+#drive.bad #dTiles button { background: #5c0a0a; border-color: #b33; } #drive.edit #dTiles button { border-color: var(--acc); }
+#dTiles b { font-size: min(15vw, 21vh); line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -1px; white-space: nowrap; } #dTiles small { font-size: 16px; color: #aab1bb; }
+#dTiles .warn b { color: var(--warn); } #dTiles .bad b { color: #ff7b7b; } #drive.bad #dTiles .bad b { color: #fff; }
+.d-foot { display: flex; justify-content: space-between; padding-top: 10px; }
+@media (orientation: landscape) { #dTiles b { font-size: min(13vw, 17vh); line-height: 1; } #dTiles small { font-size: 14px; } #dTiles button { padding: 0 4px; } .d-foot { padding-top: 6px; } .d-foot button { padding: 6px 12px; } #dMsg { min-height: 26px; font-size: 18px; padding-bottom: 4px; } }

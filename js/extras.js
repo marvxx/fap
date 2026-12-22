@@ -197,7 +197,7 @@ function reportHtml() {
 }
 function reportShare() { if (elm.demo) flash('Pozor: v ukážke sú v správe vymyslené dáta.'); return shareFile((elm.demo ? 'UKAZKA-' : '') + 'sprava-peugeot-' + stamp() + '.html', reportHtml(), 'text/html'); }
 
-function renderExtras() { renderFuel(); renderTrends(); }
+function renderExtras() { renderFuel(); renderTrends(); renderMonths(); }
 function extrasInit() {
   $('#btnFuelFix').onclick = fuelFix; $('#btnOdo').onclick = odoSave; $('#btnSvcAdd').onclick = svcAdd; $('#svcList').onclick = svcClick; $('#btnReport').onclick = reportShare; $('#svcBar').onclick = svcSeen;
   svcNudge();

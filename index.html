@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=44">
+<link rel="stylesheet" href="css/app.css?v=45">
 </head>
 <body>
 <header>
@@ -27,6 +27,8 @@
 <div id="status" class="status">Nepripojené</div>
 <div id="flash" class="flash" hidden></div>
 <div id="alertBar" class="flash alert" hidden></div>
+<div id="sumBar" class="flash sum" hidden></div>
+<div id="bakBar" class="flash" style="cursor:pointer" hidden></div>
 <div id="svcBar" class="flash" style="cursor:pointer" hidden></div>
 <div id="updBar" class="flash upd" hidden></div>
 <div id="storeBar" class="warnbox" hidden>⚠ Úložisko telefónu je plné – história sa neukladá. Sprav zálohu v <b>⚙ → Záloha histórie</b> a daj mi vedieť.</div>
@@ -36,6 +38,11 @@
   <div id="nRegen" class="n-regen"></div>
   <div class="n-row"><span id="nSoot">–</span> g/l sadze · <span id="nConn"></span></div>
   <div id="nHint" class="n-hint">ťukni 2× pre zobrazenie appky · nočný režim vypneš tlačidlom na FAP obrazovke</div>
+</div>
+<div id="drive" hidden>
+  <div id="dMsg"></div>
+  <div id="dTiles"></div>
+  <div class="d-foot"><button id="dEdit">✎ Zmeniť</button><button id="dClose">✕ Zavrieť</button></div>
 </div>
 <div id="noBt" class="warnbox" hidden>
   Tento prehliadač nevie Bluetooth. Na <b>iPhone</b> otvor stránku v aplikácii <b>Bluefy</b> (App Store),
@@ -133,6 +140,7 @@
 
     <div class="card"><h3>Všetky údaje o FAP</h3><div id="list-fap" class="list"></div></div>
 
+    <button id="btnDrive" class="nightbtn">🚗 Obrazovka na jazdu</button>
     <button id="btnNight" class="nightbtn">🌙 Nočný režim na jazdu</button>
     <p id="seen" class="muted center"></p>
     <p id="awake" class="muted small center"></p>
@@ -144,6 +152,11 @@
       <div id="healthSum" class="hsum">čakám na dáta</div>
       <div id="healthList"></div>
       <p class="muted small">Hranice sú orientačné pre 2.0 HDi. Zobrazuje sa <b>skutočná / požadovaná</b> hodnota. Šedé = práve sa nehodnotí (napr. treba pridať plyn alebo zahriať motor). Jednorazový výkyv nevadí, dôležité je, či sa odchýlka drží.</p>
+    </div>
+    <div class="card">
+      <h3>Mesačný prehľad</h3>
+      <div id="monthList" class="list"></div>
+      <p class="muted small">Kilometre sú z počítadla v aute, teda aj z jázd bez appky (pripíšu sa mesiacu, v ktorom sa pripojíš). Spotreba len z jázd s appkou.</p>
     </div>
     <div class="card">
       <h3>Porovnanie s minulosťou</h3>
@@ -199,6 +212,7 @@
     <div class="card">
       <h3>Nástroje</h3>
       <button class="menuitem" data-go="tab-svc"><b>🔧 Servisná knižka</b><small>olej, filtre, rozvody – čo sa kedy robilo a kedy je ďalší termín</small></button>
+      <button class="menuitem" data-go="tab-box"><b>⬛ Čierna skrinka</b><small>sama uloží 10 minút pred regeneráciou alebo novou chybou a čo bolo potom</small></button>
       <button class="menuitem" id="btnReport"><b>📄 Správa pre mechanika</b><small>chyby, stav motora a filtra, štarty a servis v jednom súbore</small></button>
       <button class="menuitem" data-go="tab-exp"><b>🔍 Prieskum</b><small>skenovanie blokov, sledovanie bajtov, nahrávanie záznamu, štandardné OBD2</small></button>
       <button class="menuitem" data-go="tab-clim"><b>❄ Klimatizácia</b><small>sledovanie výparníka a tlaku chladiva – prečo sa klíma vypína</small></button>
@@ -231,6 +245,15 @@
       <div class="btns"><input id="svcNew" placeholder="vlastná položka" class="short"><button id="btnSvcAdd">Pridať</button></div>
     </div>
     <div class="card"><h3>Urobené</h3><div id="svcLog" class="list"></div></div>
+  </section>
+
+  <section id="tab-box" hidden>
+    <button class="back" data-go="tab-more">‹ Nástroje</button>
+    <div class="card">
+      <h3>Čierna skrinka</h3>
+      <div id="boxList" class="list"></div>
+      <p class="muted small">Funguje sama, keď je appka otvorená a pripojená. Drží posledných 10 záznamov, najstarší sa nahradí. Do zálohy histórie sa nepridáva.</p>
+    </div>
   </section>
 
   <section id="tab-exp" hidden>
@@ -290,10 +313,11 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=44"></script>
-<script src="js/ecu.js?v=44"></script>
-<script src="js/elm.js?v=44"></script>
-<script src="js/extras.js?v=44"></script>
-<script src="js/app.js?v=44"></script>
+<script src="js/dtc.js?v=45"></script>
+<script src="js/ecu.js?v=45"></script>
+<script src="js/elm.js?v=45"></script>
+<script src="js/extras.js?v=45"></script>
+<script src="js/drive.js?v=45"></script>
+<script src="js/app.js?v=45"></script>
 </body>
 </html>
