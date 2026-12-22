@@ -1,5 +1,5 @@
 // Parametre riadiacej jednotky Delphi DCM3.5 (PSA 2.0 HDi DW10C), varianta "DCM35v2".
-// Adresy a prepočty z plnej verzie FAP 1.62 (com.fap.c.fap), tabuľka DCM35v2; km/aditívum/životnosť overené na aute.
+// Adresy a prepočty pre DCM35v2; km/aditívum/životnosť overené na aute.
 // m = bitová maska (indikátor: 1 ak (hodnota & m) != 0).
 // Index s/e = pozícia v hex reťazci "LL" + odpoveď (LL = dĺžka v bajtoch, potom "61C9...").
 // Hodnota = hex(s..e) * f + o
@@ -9,7 +9,7 @@ const ECU = {
   response: '688',     // odpoveď z motora
   blocks: ['21C9', '21CA', '21CB', '21CC', '21CD'],
   params: [
-    // --- FAP / DPF (plná verzia FAP 1.62, tabuľka DCM35v2) ---
+    // --- FAP / DPF ---
     { id: 'fapTemp',  g: 'fap', cmd: '21CB', s: 56, e: 60, f: 1,     o: 0, unit: '°C',   label: 'Teplota FAP', max: 700 },
     { id: 'dp',       g: 'fap', cmd: '21CB', s: 36, e: 40, f: 1,     o: 0, unit: 'mbar', label: 'Tlakový rozdiel na FAP', max: 150 },
     { id: 'sootG',    g: 'fap', cmd: '21CB', s: 24, e: 28, f: 0.001, o: 0, unit: 'g/l',  label: 'Sadze vo FAP', max: 6 },
@@ -66,8 +66,8 @@ const ECU = {
   ],
 };
 
-// FAPlite posiela bloky 21xx s príponou 8001 (inak motor odpovie 7F 21 12 = neplatný formát).
-// Výnimky ako vo FAPlite: 2180, 21FE, 17FF00, 21D1…
+// Bloky 21xx sa posielajú s príponou 8001 (inak motor odpovie 7F 21 12 = neplatný formát).
+// Výnimky: 2180, 21FE, 17FF00, 21D1…
 const REQ_PLAIN = new Set(); // bloky, ktoré odpovedali len bez prípony
 function req(id) { return (/^21[0-9A-F]{2}$/i.test(id) && !/^21(80|FE|D1)$/i.test(id) && !REQ_PLAIN.has(id)) ? id + '8001' : id; }
 
@@ -123,7 +123,7 @@ function normalizeResponse(text) {
   return { ok: true, payload, resp: ll + payload, negative: payload.startsWith('7F') };
 }
 
-// Testy akčných členov DCM35v2 (plná verzia FAP 1.62, i1.p[30]); všetky: motor stojí, kľúč ON.
+// Testy akčných členov DCM35v2; všetky: motor stojí, kľúč ON.
 // KWP 30 xx 00 = štart, 30 xx 01 = stav, 30 xx 11 = stop; kladná odpoveď 70 xx.
 const ACTUATOR_TESTS = [
   { id: '58', label: 'Ventilátor chladiča – nízke otáčky', hint: 'Ventilátor by sa mal roztočiť.' },
@@ -137,13 +137,13 @@ const ACTUATOR_TESTS = [
   { id: '19', label: 'Relé napájania motora', hint: 'Počúvaj cvaknutie relé.' },
   { id: '28', label: 'Žeraviace sviečky', hint: 'Počúvaj cvaknutie relé žeravenia.' },
 ];
-// Význam bajtu resp[8:10] po skončení testu (tabuľka "m" z FAP 1.62)
+// Význam bajtu resp[8:10] po skončení testu
 const ACTUATOR_STATUS = ['OK', 'Skrat na +', 'Skrat na kostru', 'Prerušený obvod', 'Občasný skrat',
   'Člen zablokovaný', 'Člen znečistený', 'Test zastavený', 'Chyba snímača nasávaného vzduchu',
   'Odpojená hadica pri prietokomere', 'Všeobecná chyba', 'Všeobecná chyba', 'Všeobecná chyba',
   'Všeobecná chyba', 'Všeobecná chyba', 'Všeobecná chyba', 'Člen sa pohol, ale nevznikol tlak vzduchu'];
 
-// Spustí test ako FAP 1.62: štart, potom poll stavu (resp[6:8]: 01 = beží, 11 = zastavený, iné = skončil).
+// Spustí test: štart, potom poll stavu (resp[6:8]: 01 = beží, 11 = zastavený, iné = skončil).
 // send(cmd) -> Promise<{ok, resp}> (napr. c => normalizeResponse(await cmd(c, 2000)));
 // shouldStop() -> true pošle stop 30xx11. onTick(stav) sa volá pri každom polle.
 // Každý koniec okrem riadneho dobehnutia posiela stop. safe:false = zastavenie sa nepotvrdilo, člen môže ešte bežať.
@@ -176,7 +176,7 @@ async function runActuatorTest(t, send, { shouldStop = () => false, onTick = () 
   }
 }
 
-// Čísla kalibrácií varianty DCM35v2 (zo zoznamu rozpoznávania v plnej verzii FAP). Iná varianta = iné pozície parametrov.
+// Čísla kalibrácií varianty DCM35v2. Iná varianta = iné pozície parametrov.
 const DCM35V2_CALS = new Set([0x0,0x654600,0x655513,0x670063,0x670065,0x670066,0x670067,0x670834,0x670883,0x670884,0x670885,0x670904,0x671492,0x671493,0x671494,0x671495,0x671496,0x671583,0x671696,0x671698,0x671701,0x671703,0x671722,0x671949,0x672049,0x672050,0x672199,0x672200,0x672201,0x672202,0x672203,0x672204,0x672205,0x672226,0x672410,0x672411,0x672412,0x672413,0x672519,0x672546,0x672584,0x672585,0x672586,0x672623,0x672642,0x672643,0x672644,0x672645,0x672690,0x672691,0x672692,0x672988,0x672998,0x673031,0x673474,0x673475,0x673477,0x673547,0x673548,0x673549,0x673550,0x673783,0x776054,0x776058,0x782238,0x782248,0x782250,0x782252,0x782517,0x782568,0x782571,0x782573,0x782575,0x785129,0x785132,0x785136,0x785696,0x788936,0x788937,0x788938,0x788940,0x788941,0x788942,0x788944,0x788949,0x789100,0x789105,0x789147,0x789148,0x789152,0x789198,0x789204,0x789211,0x789212,0x789292,0x789550,0x789554,0x789948,0x789949,0x789955,0x790096,0x790097,0x790519,0x791113,0x791444]);
 // Kalibrácia: 21FE → resp[48:54]; náhradne 2180 → resp[20:30], potom resp[6:16].
 function calFrom(resp21FE, resp2180) {

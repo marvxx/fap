@@ -165,10 +165,10 @@ async function initElm() {
     }
     return null;
   };
-  // poradie ako vo FAPlite: ATAL, ATV1 (premenlivá dĺžka CAN rámca – PSA), 81 (StartCommunication), 1003
+  // poradie: ATAL, ATV1 (premenlivá dĺžka CAN rámca – PSA), 81 (StartCommunication), 1003
   const startComm = async () => { await cmd('81', 3000); await cmd('1003', 3000); state.session = true; };
   const steps = [
-    ['ATV1 + 81/1003 (ako FAPlite)', async () => { await cmd('ATAL'); await cmd('ATV1'); state.engV = 'ATV1'; await startComm(); }],
+    ['ATV1 + 81/1003', async () => { await cmd('ATAL'); await cmd('ATV1'); state.engV = 'ATV1'; await startComm(); }],
     ['ATV0 + 81/1003', async () => { await cmd('ATV0'); state.engV = 'ATV0'; await startComm(); }],
     ['ATV1 bez filtra', async () => { await cmd('ATV1'); state.engV = 'ATV1'; await cmd('ATAR'); state.autoRx = true; await startComm(); }],
     ['relácia 10C0', async () => { await cmd('10C0', 3000); state.session = true; }],
@@ -216,8 +216,8 @@ async function checkCal(r) {
   if (cal && !cal.v2) flash('Pozor: riadiaca jednotka nie je varianta DCM35v2 – niektoré hodnoty môžu byť nesprávne. Pošli mi Denník.');
 }
 
-// Motor po pripojení cez CAN dáva len bloky 21D1–21D9; FAPlite čítala 21C9–21CD.
-// Skúsime diagnostické relácie a potom K-line (ISO 14230), cez ktorú FAPlite pravdepodobne komunikovala.
+// Motor po pripojení cez CAN dáva len bloky 21D1–21D9; údaje o filtri sú v 21C9–21CD.
+// Skúsime diagnostické relácie a potom K-line (ISO 14230).
 async function unlockBlocks() {
   const test = async () => { const r = normalizeResponse(await cmd(req('21C9'), 3000)); addLog('i', '21C9 → ' + (r.ok ? r.payload.substring(0, 12) : r.err)); return r.ok && !r.negative; };
   setStatus('Sprístupňujem dáta FAP…', 'busy');
@@ -482,7 +482,7 @@ async function exploreTick() {
 // Strieda motor (6A8, blok 21CD: tlak chladiva, ventilátor) a klimatizačnú jednotku (76D: výparník, vyfukovaný vzduch, klapky).
 const clim = { on: false, rows: [], events: [], v: {}, ok: null, plain: true, opened: false, lastAuto: 0 };
 async function climHeader(h, rx, v) { await cmd('ATSH' + h); await cmd('ATFCSH' + h); await cmd(state.autoRx && h === ECU.header ? 'ATAR' : 'ATCRA' + rx); if (v) await cmd(v); }
-// podľa FAP: klíma 76D sa otvára 81 + 1003 (10C0 je len pre K-line), keepalive 3E, ATV0/ATV1 sa prepína pri zlyhaní
+// klíma 76D sa otvára 81 + 1003 (10C0 je len pre K-line), keepalive 3E, ATV0/ATV1 sa prepína pri zlyhaní
 clim.vmode = localStorage.getItem('fapClimV') || 'ATV1'; clim.miss = 0;
 async function climOpen() { addLog('i', 'klíma: otváram reláciu (' + clim.vmode + ', 81, 1003)'); await cmd('81', 2000); await cmd('1003', 2000); clim.opened = true; }
 async function climRead(b) {

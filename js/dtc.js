@@ -1,4 +1,4 @@
-// Popisy chýb DCM35v2 (z FAPlite .crr). Kľúč = 2 bajty kódu v hex.
+// Popisy chýb DCM35v2. Kľúč = 2 bajty kódu v hex.
 const DTC_TXT = {
 "0001": "Fuel flow regulator – Open circuit",
 "0002": "Fuel flow regulator – Incoherence of the control current of the flow regulation valve",
