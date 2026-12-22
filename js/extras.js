@@ -98,9 +98,10 @@ function svcStatus(it) {
   let due = null; if (it.mon && it.lastT) { const d = new Date(it.lastT); d.setMonth(d.getMonth() + it.mon); due = Math.ceil((d - Date.now()) / DAY); }
   const st = left == null && due == null ? 'na' : (left != null && left <= 0) || (due != null && due <= 0) ? 'bad' : (left != null && left <= 1000) || (due != null && due <= 30) ? 'warn' : 'ok';
   const txt = [];
-  if (left != null) txt.push(left === 0 ? 'práve teraz' : left < 0 ? `prekročené o ${sk(-left, 0)} km` : `ešte ${sk(left, 0)} km`);
-  if (due != null) txt.push(due === 0 ? 'termín je dnes' : due < 0 ? `termín uplynul (${-due} dní)` : due > 60 ? `ešte ${Math.round(due / 30.4)} mes.` : `ešte ${due} dní`);
-  return { st, txt: txt.join(' alebo ') || (it.lastT || it.lastKm != null ? 'bez intervalu' : 'zadaj, kedy sa to robilo naposledy') };
+  const over = (left != null && left <= 0) || (due != null && due <= 0); // po termíne stačí napísať, čo je prekročené
+  if (left != null && (!over || left <= 0)) txt.push(left === 0 ? 'práve teraz' : left < 0 ? `prekročené o ${sk(-left, 0)} km` : `ešte ${sk(left, 0)} km`);
+  if (due != null && (!over || due <= 0)) txt.push(due === 0 ? 'termín je dnes' : due < 0 ? `termín uplynul pred ${-due} d` : due > 60 ? `ešte ${Math.round(due / 30.4)} mes.` : `ešte ${due} dní`);
+  return { st, txt: txt.join(over ? ', ' : ' alebo ') || (it.lastT || it.lastKm != null ? 'bez intervalu' : 'zadaj, kedy sa to robilo naposledy') };
 }
 const isoDay = t => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const intIn = el => { const s = el.value.replace(/\s/g, ''); return /^\d{1,7}$/.test(s) ? +s : null; };
@@ -136,21 +137,30 @@ function svcClick(e) {
     }
     el.open = false;
   }
-  svcSave(); renderService(); flash('Uložené ✓');
+  svcSave(); renderService(); svcNudge(); flash('Uložené ✓');
 }
 function odoSave() {
   const km = intIn($('#odoIn')); if (km == null || km < 1000) return flash('Zadaj stav tachometra, napr. 215400.');
-  svc.odo = { km, f: fapKmNow(), t: Date.now() }; svcSave(); $('#odoIn').value = ''; renderService(); flash('Uložené ✓');
+  svc.odo = { km, f: fapKmNow(), t: Date.now() }; svcSave(); $('#odoIn').value = ''; renderService(); svcNudge(); flash('Uložené ✓');
 }
 function svcAdd() {
   const label = $('#svcNew').value.trim().slice(0, 60); if (!label) return flash('Napíš názov, napr. Brzdové platničky.');
   svc.items.push({ id: 'u' + Date.now(), label, km: 0, mon: 0, lastKm: null, lastT: null, own: true }); $('#svcNew').value = ''; svcSave(); renderService();
 }
-function svcNudge() { // po pripojení, najviac raz za deň
-  if (elm.demo || Date.now() - (+localStorage.getItem('fapSvcNudge') || 0) < DAY) return;
-  const bad = svc.items.filter(it => svcStatus(it).st === 'bad').map(it => it.label);
-  if (bad.length) { localStorage.setItem('fapSvcNudge', Date.now()); flash('Servis po termíne: ' + bad.join(', ') + ' (⚙ → Servisná knižka)'); }
+// Pás s upozornením: pri otvorení appky aj po načítaní km z auta. Vopred 1000 km / 30 dní.
+// Po ťuknutí sa odloží: blížiaci sa termín o týždeň, prekročený o deň. Keď pribudne iná položka, ukáže sa hneď.
+function svcDue() {
+  const l = svc.items.map(it => ({ it, s: svcStatus(it) })).filter(x => x.s.st === 'bad' || x.s.st === 'warn');
+  return { l, key: l.map(x => x.it.id + ':' + x.s.st).sort().join(), bad: l.some(x => x.s.st === 'bad') };
 }
+function svcNudge() {
+  const bar = $('#svcBar'), d = svcDue(), seen = load('fapSvcSeen', null) || {};
+  if (elm.demo || !d.l.length || (seen.key === d.key && Date.now() - seen.t < (d.bad ? 1 : 7) * DAY)) { bar.hidden = true; return; }
+  const part = (st, txt) => { const a = d.l.filter(x => x.s.st === st).map(x => `${x.it.label} (${x.s.txt})`); return a.length ? txt + a.join(', ') : ''; };
+  bar.textContent = '🔧 ' + [part('bad', 'Servis po termíne: '), part('warn', 'Blíži sa servis: ')].filter(Boolean).join(' · ') + ' – ťukni pre podrobnosti';
+  bar.hidden = false;
+}
+function svcSeen() { store('fapSvcSeen', { t: Date.now(), key: svcDue().key }); $('#svcBar').hidden = true; showTab('tab-svc'); }
 function svcClean(x) { // zo súboru zálohy sa prevezmú len známe polia
   if (!x || !Array.isArray(x.items)) return null;
   const n = (v, max = 5e12) => typeof v === 'number' && isFinite(v) && v >= 0 && v <= max ? v : null, id = v => /^[a-z0-9]{1,24}$/i.test(v) ? String(v) : null;
@@ -189,5 +199,7 @@ function reportShare() { if (elm.demo) flash('Pozor: v ukážke sú v správe vy
 
 function renderExtras() { renderFuel(); renderTrends(); }
 function extrasInit() {
-  $('#btnFuelFix').onclick = fuelFix; $('#btnOdo').onclick = odoSave; $('#btnSvcAdd').onclick = svcAdd; $('#svcList').onclick = svcClick; $('#btnReport').onclick = reportShare;
+  $('#btnFuelFix').onclick = fuelFix; $('#btnOdo').onclick = odoSave; $('#btnSvcAdd').onclick = svcAdd; $('#svcList').onclick = svcClick; $('#btnReport').onclick = reportShare; $('#svcBar').onclick = svcSeen;
+  svcNudge();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') svcNudge(); });
 }

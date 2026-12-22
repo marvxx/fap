@@ -89,7 +89,7 @@ async function connectNow(demo, dev) {
     if (state.userStop) { elm.disconnect(); return; }
     if (!elm.demo && elm.device && elm.device.gatt && !elm.device.gatt.connected) throw new Error('spojenie sa prerušilo počas nastavovania');
     state.linkUp = true;
-    toggleButtons(true); svcNudge();
+    toggleButtons(true);
     resumePoll();
   } catch (e) {
     addLog('i', 'Chyba: ' + e.message);
@@ -791,6 +791,7 @@ function trackKm(v, now) {
   if (v.fapKm == null) return;
   if (v.fapKm !== odo.base) { odo.base = v.fapKm; odo.add = 0; if (!elm.demo) try { localStorage.setItem('fapLastKm', v.fapKm); } catch {} } else odo.add = Math.min(7.9, odo.add + d);
   v.kmFine = odo.base + odo.add; odoLink();
+  if (odo.shown !== odo.base) { odo.shown = odo.base; svcNudge(); }
 }
 function trackRegen() {
   const v = state.values, now = Date.now();
