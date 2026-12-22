@@ -42,7 +42,11 @@ function beep(kind) {
 function setSound(on) { snd.on = on; try { localStorage.setItem('fapSound', on ? '1' : '0'); } catch {} $('#btnSound').textContent = on ? '🔔 Zvuk: zapnutý' : '🔕 Zvuk: vypnutý'; }
 
 // ---------- pripojenie ----------
-function setStatus(txt, cls) { const s = $('#status'); s.textContent = txt; s.className = 'status ' + (cls || ''); }
+// riadok so stavom je vidno len keď nie sme pripojení (alebo beží ukážka); pripojenie ukazuje dióda v hlavičke
+function setStatus(txt, cls) {
+  const s = $('#status'), led = $('#led'); s.textContent = txt; s.className = 'status ' + (cls || ''); s.hidden = cls === 'ok' && !elm.demo;
+  led.className = 'led ' + (cls === 'ok' ? (elm.demo ? 'busy' : 'on') : cls === 'busy' ? 'busy blink' : ''); led.setAttribute('aria-label', txt);
+}
 
 // ---------- automatické pripojenie ----------
 // Po otvorení appky a po výpadku (vypnuté zapaľovanie) sa skúša znova pripojiť k naposledy použitému adaptéru.
