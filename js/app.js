@@ -261,7 +261,7 @@ async function pollLoop() {
     if (!state.running) return;
     if (n % 20 === 0) {
       const d = normalizeResponse(await cmd('17FF00'));
-      if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
+      if (d.ok && d.payload.startsWith('57') && d.payload.length >= 4) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
     }
     if (!state.running) return;
     onSample(); n++;
@@ -1105,9 +1105,8 @@ setNight(nightOn);
 async function dtcRead() {
   if (!state.running) { $('#dtcOut').textContent = 'Najprv sa pripoj k autu.'; return; }
   await pausePoll();
-  const d = normalizeResponse(await cmd('17FF00', 3000));
-  if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); $('#dtcOut').textContent = 'Načítané ' + new Date().toLocaleTimeString('sk-SK'); $('#dtcOut').className = 'regen'; }
-  else { $('#dtcOut').textContent = 'Chyby sa nepodarilo načítať (' + (d.err || d.payload) + ')'; $('#dtcOut').className = 'regen bad'; }
+  if (await dtcReadRaw()) { $('#dtcOut').textContent = 'Načítané ' + new Date().toLocaleTimeString('sk-SK'); $('#dtcOut').className = 'regen'; }
+  else { $('#dtcOut').textContent = 'Chyby sa nepodarilo načítať (' + state.dtcErr + ')'; $('#dtcOut').className = 'regen bad'; }
   render();
   resumePoll();
 }
@@ -1125,19 +1124,25 @@ async function dtcClear() {
   addLog('i', 'Mazanie chýb (14FF00)');
   out('Mažem…', 'warn');
   let r = normalizeResponse(await cmd('14FF00', 6000));
-  if (r.ok && /^7F1478/.test(r.payload)) { await new Promise(res => setTimeout(res, 3000)); r = { ok: true, payload: '54', negative: false }; }
-  const ok = r.ok && r.payload.startsWith('54');
-  addLog('i', 'Mazanie: ' + (ok ? 'OK' : (r.err || r.payload)));
-  await new Promise(res => setTimeout(res, 1500));
-  await dtcReadRaw();
+  const said = r.ok && r.payload.startsWith('54');
+  const refused = r.ok && r.negative && !/^7F1478/.test(r.payload); // 7F1478 = ešte pracuje, výsledok určí až kontrolné čítanie
+  addLog('i', 'Mazanie: ' + (said ? 'OK' : (r.err || r.payload)));
+  await new Promise(res => setTimeout(res, said || refused ? 1500 : 4000));
+  const read = await dtcReadRaw() || await dtcReadRaw();
   const left = (state.dtcs || []).length;
-  out(ok ? (left ? `Vymazané, ale ${left} chýb sa hneď vrátilo – porucha stále trvá.` : 'Vymazané ✓ Pamäť chýb je prázdna.') : 'Riadiaca jednotka mazanie odmietla (' + (r.err || r.payload) + '). Pošli mi Denník.', ok && !left ? '' : 'bad');
+  if (refused) out('Riadiaca jednotka mazanie odmietla (' + r.payload + '). Pošli mi Denník.', 'bad');
+  else if (!read) out(said ? 'Vymazané, ale kontrolné čítanie zlyhalo – neoverené. Daj Načítať znova.' : 'Neviem, či sa chyby vymazali – riadiaca jednotka neodpovedala. Daj Načítať znova.', 'warn');
+  else if (!left) out('Vymazané ✓ Pamäť chýb je prázdna.');
+  else out(said ? `Vymazané, ale chyby (${left}) sa hneď vrátili – porucha stále trvá.` : `Mazanie sa nepotvrdilo, v pamäti ostávajú chyby (${left}). Skús znova.`, 'bad');
   render();
   resumePoll();
 }
+// true = zoznam je čerstvý; pri zlyhaní sa starý zoznam zahodí, aby sa nevydával za aktuálny
 async function dtcReadRaw() {
-  const d = normalizeResponse(await cmd('17FF00', 3000));
-  if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
+  const d = normalizeResponse(await cmd('17FF00', 3000)), good = d.ok && d.payload.startsWith('57') && d.payload.length >= 4;
+  if (good) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
+  else { delete state.values.dtc; state.dtcs = null; state.dtcErr = d.err || d.payload; }
+  return good;
 }
 $('#btnDtcRead').onclick = dtcRead;
 $('#btnDtcClear').onclick = dtcClear;
@@ -1170,8 +1175,9 @@ async function actRun(t) {
       onTick: () => out(`Test beží ${Math.round((Date.now() - t0) / 1000)} s… ${t.hint || ''}`, 'warn'),
     });
   } catch (e) { res = { result: 'error', text: e.message }; }
-  addLog('i', 'Výsledok testu: ' + res.result + ' – ' + res.text);
-  out(res.result === 'finished' ? `Hotovo: ${res.text}` : res.result === 'stopped' ? 'Test zastavený.' : `Nepodarilo sa: ${res.text}`,
+  addLog('i', 'Výsledok testu: ' + res.result + ' – ' + res.text + (res.safe ? '' : ' – zastavenie nepotvrdené'));
+  if (!res.safe) out(`⚠ ${res.text}. Zastavenie sa nepotvrdilo, diel môže ešte bežať – vypni kľúč zapaľovania.`, 'bad');
+  else out(res.result === 'finished' ? `Hotovo: ${res.text}` : res.result === 'stopped' ? 'Test zastavený.' : `Nepodarilo sa: ${res.text}`,
     res.result === 'finished' && res.code === 0 ? '' : res.result === 'stopped' ? '' : 'bad');
   act.running = false; actRender();
   resumePoll();

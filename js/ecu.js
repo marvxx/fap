@@ -146,19 +146,33 @@ const ACTUATOR_STATUS = ['OK', 'Skrat na +', 'Skrat na kostru', 'Prerušený obv
 // Spustí test ako FAP 1.62: štart, potom poll stavu (resp[6:8]: 01 = beží, 11 = zastavený, iné = skončil).
 // send(cmd) -> Promise<{ok, resp}> (napr. c => normalizeResponse(await cmd(c, 2000)));
 // shouldStop() -> true pošle stop 30xx11. onTick(stav) sa volá pri každom polle.
+// Každý koniec okrem riadneho dobehnutia posiela stop. safe:false = zastavenie sa nepotvrdilo, člen môže ešte bežať.
 async function runActuatorTest(t, send, { shouldStop = () => false, onTick = () => {}, pollMs = 500 } = {}) {
-  const ok = r => r && r.ok && r.resp.substring(2, 6) === '70' + t.id;
-  if (!ok(await send('30' + t.id + '00'))) return { result: 'error', text: 'ECU test neprijala' };
+  const ok = r => !!(r && r.ok && r.resp.substring(2, 6) === '70' + t.id);
+  const ask = async c => { try { return await send(c); } catch (e) { return { ok: false, err: e.message }; } };
+  const wait = () => new Promise(res => setTimeout(res, pollMs));
+  const halt = async out => {
+    for (let i = 0; i < 2; i++) { if (ok(await ask('30' + t.id + '11'))) return { ...out, safe: true }; if (!i) await wait(); }
+    return { ...out, safe: false };
+  };
+  const start = await ask('30' + t.id + '00');
+  if (!ok(start)) {
+    // jasné odmietnutie = test nebeží; ticho alebo „odpoveď sa pripravuje“ znamená, že sa spustiť mohol
+    if (start.ok && start.negative && !/^7F..78/.test(start.payload)) return { result: 'error', text: 'ECU test neprijala', safe: true };
+    return halt({ result: 'error', text: 'ECU štart testu nepotvrdila' });
+  }
+  let miss = 0;
   for (;;) {
-    if (shouldStop()) { await send('30' + t.id + '11'); return { result: 'stopped', text: 'Zastavené' }; }
-    await new Promise(res => setTimeout(res, pollMs));
-    const r = await send('30' + t.id + '01');
-    if (!ok(r)) return { result: 'error', text: 'Chyba pri kontrole stavu' };
+    if (shouldStop()) return halt({ result: 'stopped', text: 'Zastavené' });
+    await wait();
+    const r = await ask('30' + t.id + '01');
+    if (!ok(r)) { if (++miss < 2) continue; return halt({ result: 'error', text: 'Chyba pri kontrole stavu' }); } // jeden výpadok toleruj
+    miss = 0;
     const st = r.resp.substring(6, 8);
     onTick(st);
     if (st === '01') continue;
     const code = r.resp.length > 9 ? parseInt(r.resp.substring(8, 10), 16) : 0;
-    return { result: st === '11' ? 'stopped' : 'finished', code, text: ACTUATOR_STATUS[code] || ('kód ' + code) };
+    return { result: st === '11' ? 'stopped' : 'finished', code, text: ACTUATOR_STATUS[code] || ('kód ' + code), safe: true };
   }
 }
 
