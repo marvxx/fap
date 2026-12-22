@@ -1208,7 +1208,7 @@ $('#night').onclick = () => {
 };
 document.addEventListener('pointerdown', () => { lastTouch = Date.now(); }, true);
 setInterval(() => {
-  if (nightOn && $('#drive').hidden && $('#night').hidden && Date.now() - lastTouch > 20000) showNight(true);
+  if (nightOn && $('#tab-drive').hidden && $('#night').hidden && Date.now() - lastTouch > 20000) showNight(true);
   renderNight();
   if (awakeVid && awakeVid.paused && !(wakeLock && !wakeLock.released)) awakeVid.play().catch(() => {}); // iOS video občas zastaví
 }, 2000);
@@ -1344,6 +1344,7 @@ function showTab(id) {
   if (id === 'tab-more') renderBackup();
   if (id === 'tab-svc') renderService();
   if (id === 'tab-box') renderBox();
+  driveTab(id === 'tab-drive');
   if (id === 'tab-health') renderMonths();
   if (id === 'tab-log') addLog('i', 'zobrazenie denníka');
   window.scrollTo(0, 0);

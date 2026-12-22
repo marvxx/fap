@@ -82,7 +82,7 @@ const TILES = {
   ac: ['Tlak klímy', 'bar', v => nn(v.ac, 1), () => ''],
 };
 let tiles = load('fapTiles', null); if (!Array.isArray(tiles) || tiles.length !== 4 || tiles.some(k => !Object.hasOwn(TILES, k))) tiles = ['coolant', 'fapTemp', 'fuel', 'soot'];
-const drv = { edit: false, bad: {} };
+const drv = { edit: false, full: false, bad: {} };
 function driveAlert(v) { // [úroveň, text]; poruchu hlási, až keď trvá aspoň 5 s, aby neblikala pri štarte
   const now = Date.now();
   for (const h of HEALTH) if (h.st === 'bad') drv.bad[h.id] = drv.bad[h.id] || now; else delete drv.bad[h.id];
@@ -101,12 +101,13 @@ function fuelSmooth(v, now) {
 }
 function renderDrive() {
   const v = state.values; fuelSmooth(v, Date.now());
-  if ($('#drive').hidden) return;
+  if ($('#tab-drive').hidden) return;
   const [st, txt] = driveAlert(v);
-  $('#drive').className = (st || 'fine') + (drv.edit ? ' edit' : ''); $('#dMsg').textContent = drv.edit ? 'Ťukni na políčko a vyber, čo má ukazovať' : txt;
+  $('#drive').className = (st || 'fine') + (drv.edit ? ' edit' : '') + (drv.full ? ' full' : ''); $('#dMsg').textContent = drv.edit ? 'Ťukni na políčko a vyber, čo má ukazovať' : txt;
   $('#dTiles').innerHTML = tiles.map((k, i) => { const [l, u, f, c] = TILES[k]; return `<button data-i="${i}" class="${c(v)}"><small>${l}</small><b>${f(v)}</b><small>${typeof u === 'function' ? u() : u}</small></button>`; }).join('');
 }
-function driveOpen(on) { drv.edit = false; $('#drive').hidden = !on; $('#dEdit').textContent = '✎ Zmeniť'; if (on) { showNight(false); renderDrive(); } lastTouch = Date.now(); }
+function driveTab(on) { drv.edit = drv.full = false; driveBtns(); if (on) renderDrive(); }
+function driveBtns() { $('#dEdit').textContent = drv.edit ? '✓ Hotovo' : '✎ Zmeniť'; $('#dFull').textContent = drv.full ? '✕ Späť k menu' : '⛶ Celá obrazovka'; }
 function driveTile(e) {
   const b = e.target.closest('button[data-i]'); if (!b || !drv.edit) return; // mimo úprav ťuknutie nič nezmení
   const i = +b.dataset.i, all = Object.keys(TILES); let k = all.indexOf(tiles[i]);
@@ -152,8 +153,8 @@ function renderMonths() {
 function driveInit() {
   $('#bakBar').onclick = bakBarTap; $('#boxList').onclick = boxClick; $('#dTiles').onclick = driveTile;
   $('#dMsg').onclick = () => { $('#alertBar').hidden = true; renderDrive(); }; // potvrdenie novej chyby; v histórii chýb ostáva
-  $('#btnDrive').onclick = () => driveOpen(true); $('#dClose').onclick = () => driveOpen(false);
-  $('#dEdit').onclick = () => { drv.edit = !drv.edit; $('#dEdit').textContent = drv.edit ? '✓ Hotovo' : '✎ Zmeniť'; renderDrive(); };
+  $('#dFull').onclick = () => { drv.full = !drv.full; driveBtns(); renderDrive(); };
+  $('#dEdit').onclick = () => { drv.edit = !drv.edit; driveBtns(); renderDrive(); };
   $('#sumBar').onclick = () => { localStorage.removeItem('fapSum'); $('#sumBar').hidden = true; showTab('tab-health'); };
   setInterval(boxFlush, 10000); setInterval(() => { if (!state.running) renderDrive(); }, 2000); setInterval(tripClose, 15000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { bakNudge(); tripClose(); } else boxFlush(); });
