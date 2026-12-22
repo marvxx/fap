@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=38">
+<link rel="stylesheet" href="css/app.css?v=39">
 </head>
 <body>
 <header>
@@ -27,6 +27,7 @@
 <div id="status" class="status">Nepripojené</div>
 <div id="flash" class="flash" hidden></div>
 <div id="updBar" class="flash upd" hidden></div>
+<div id="storeBar" class="warnbox" hidden>⚠ Úložisko telefónu je plné – história sa neukladá. Sprav zálohu v <b>⚙ → Záloha histórie</b> a daj mi vedieť.</div>
 <div id="night" hidden>
   <div class="n-temp"><span id="nTemp">–</span><small>°C</small></div>
   <div class="n-lbl">teplota FAP</div>
@@ -142,6 +143,11 @@
       <p class="muted small">Hranice sú orientačné pre 2.0 HDi. Zobrazuje sa <b>skutočná / požadovaná</b> hodnota. Šedé = práve sa nehodnotí (napr. treba pridať plyn alebo zahriať motor). Jednorazový výkyv nevadí, dôležité je, či sa odchýlka drží.</p>
     </div>
     <div class="card">
+      <h3>Test štartu (batéria)</h3>
+      <div id="startList"></div>
+      <p class="muted small">Zapisuje sa sám, ak je appka pripojená už pred štartom (kľúč zapnutý). Pod 9,6 V je štart na hranici, pod 9 V slabý. Hranice sú orientačné, v mraze je pokles väčší. Skutočné minimum môže byť o niečo nižšie.</p>
+    </div>
+    <div class="card">
       <h3>História jázd</h3>
       <div id="tripList"></div>
       <p class="muted small">Každá jazda s pripojenou appkou sa zapíše sama. Uvádza sa len to, čo bolo mimo normy dlhšie (problém aspoň 10 s, sledovanie aspoň 30 s), s najhoršou nameranou hodnotou.</p>
@@ -181,6 +187,14 @@
       <button class="menuitem" data-go="tab-clim"><b>❄ Klimatizácia</b><small>sledovanie výparníka a tlaku chladiva – prečo sa klíma vypína</small></button>
       <button class="menuitem" id="btnPickAll"><b>🔌 Vybrať iný adaptér</b><small>zobrazí všetky Bluetooth zariadenia (keď tvoj adaptér nie je v zozname)</small></button>
       <button class="menuitem" data-go="tab-log"><b>📋 Denník</b><small>komunikácia s autom, ID riadiacej jednotky, uloženie záznamu</small></button>
+    </div>
+    <div class="card">
+      <h3>Záloha histórie</h3>
+      <p id="bakInfo" class="muted small"></p>
+      <div class="btns"><button id="btnBak" class="primary">💾 Zálohovať</button><button id="btnBakLoad">Obnoviť zo zálohy</button></div>
+      <input id="bakFile" type="file" accept=".txt,.json,text/plain,application/json" hidden>
+      <p id="bakOut" class="small"></p>
+      <p class="muted small">História je len v tomto telefóne. Obnova pridá chýbajúce záznamy, nič neprepíše.</p>
     </div>
   </section>
 
@@ -241,9 +255,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=38"></script>
-<script src="js/ecu.js?v=38"></script>
-<script src="js/elm.js?v=38"></script>
-<script src="js/app.js?v=38"></script>
+<script src="js/dtc.js?v=39"></script>
+<script src="js/ecu.js?v=39"></script>
+<script src="js/elm.js?v=39"></script>
+<script src="js/app.js?v=39"></script>
 </body>
 </html>

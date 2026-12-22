@@ -22,6 +22,7 @@ class Elm {
 
   // Adaptér, ktorému už používateľ dal povolenie (Chrome: navigator.bluetooth.getDevices). null = nevieme bez kliknutia.
   async knownDevice() {
+    if (this.device) return this.device; // vybraný v tomto otvorení stránky – netreba nové povolenie (iPhone/Bluefy)
     if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return null;
     let list = [];
     try { list = await navigator.bluetooth.getDevices(); } catch { return null; }
@@ -41,7 +42,8 @@ class Elm {
     }
     if (d !== this.device) { this.device = d; d.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect()); }
     try { localStorage.setItem('fapDevId', d.id); if (d.name) localStorage.setItem('fapDevName', d.name); } catch {}
-    const server = await Promise.race([d.gatt.connect(), new Promise((_, rej) => setTimeout(() => rej(new Error('adaptér sa neozval')), 12000))]);
+    const server = await Promise.race([d.gatt.connect(), new Promise((_, rej) => setTimeout(() => { try { d.gatt.disconnect(); } catch {} rej(new Error('adaptér sa neozval')); }, 12000))]);
+    this.late = false;
     let notify = null, write = null;
     for (const uuid of BLE_SERVICES) {
       let svc;
@@ -84,15 +86,28 @@ class Elm {
 
   // Pošle príkaz a počká na odpoveď (znak '>'). Príkazy idú v poradí jeden po druhom.
   send(cmd, timeout = 3000) {
-    const job = this.queue.then(() => this.demo ? demoReply(cmd) : this._send(cmd, timeout));
+    const job = this.queue.then(() => this.demo ? demoReply(cmd) : this._drain().then(() => this._send(cmd, timeout)));
     this.queue = job.catch(() => {});
     return job;
+  }
+
+  // Po vypršaní času môže odpoveď ešte prísť a priradila by sa k ďalšiemu príkazu. Medzera rozpracovaný príkaz
+  // v ELM327 preruší (vráti '>'), v pokoji ju adaptér ignoruje.
+  _drain() {
+    if (!this.late) return Promise.resolve();
+    this.late = false;
+    if (this.buf.includes('>')) { this.buf = ''; return Promise.resolve(); }
+    return new Promise(res => {
+      const t = setTimeout(() => { this.waiter = null; res(); }, 600);
+      this.waiter = () => { clearTimeout(t); res(); };
+      this.writeRaw(' ').catch(() => { clearTimeout(t); this.waiter = null; res(); });
+    });
   }
 
   _send(cmd, timeout) {
     return new Promise((resolve) => {
       this.buf = '';
-      const t = setTimeout(() => { this.waiter = null; resolve('TIMEOUT'); }, timeout);
+      const t = setTimeout(() => { this.waiter = null; this.late = true; resolve('TIMEOUT'); }, timeout);
       this.waiter = (out) => { clearTimeout(t); resolve(out.replace(/>/g, '').trim()); };
       this.writeRaw(cmd + '\r').catch(e => { clearTimeout(t); this.waiter = null; resolve('ERROR ' + e.message); });
     });

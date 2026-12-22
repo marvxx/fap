@@ -112,6 +112,7 @@ function normalizeResponse(text) {
   if (/^[0-9A-F]{3}$/i.test(lines[0]) && lines.length > 1 && /^0:/.test(lines[1])) {
     const len = parseInt(lines[0], 16);
     for (const l of lines.slice(1)) { const m = l.match(/^[0-9A-F]:(.*)$/i); if (m) payload += m[1]; }
+    if (payload.length < len * 2) return { ok: false, err: 'neúplná odpoveď' }; // stratený rámec – posunuté hodnoty by boli nezmysel
     payload = payload.substring(0, len * 2);
   } else {
     payload = lines.filter(l => /^[0-9A-F]+$/i.test(l)).join('');

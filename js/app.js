@@ -1,5 +1,6 @@
 // FAP Monitor – hlavná logika
 const $ = s => document.querySelector(s);
+const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const elm = new Elm(msg => addLog('i', msg));
 const state = { running: false, values: {}, raw: {}, lastSeen: 0, rec: [], recording: false, explore: null, ecuId: '' };
 
@@ -34,11 +35,14 @@ async function autoTry(first) {
   setStatus('Hľadám adaptér ' + (dev.name || '') + '…', 'busy');
   try { await start(false, dev); } catch {}
   auto.busy = false;
-  if (!state.running && auto.on) { setStatus('Adaptér nedostupný – skúšam znova (zapni zapaľovanie)', ''); auto.timer = setTimeout(() => autoTry(false), 5000); }
+  if (state.linkUp) { autoStop(); return; } // hotovo – po ďalšom výpadku sa dá spustiť znova
+  if (auto.on) { setStatus('Adaptér nedostupný – skúšam znova (zapni zapaľovanie)', ''); auto.timer = setTimeout(() => autoTry(false), 5000); }
 }
-function autoStart() { if (auto.on || state.running || elm.demo) return; auto.on = true; autoTry(true); }
+function autoStart() { if (auto.on || state.linkUp || state.userStop || elm.demo) return; auto.on = true; autoTry(true); }
 
 async function start(demo, dev) {
+  if (!demo && elm.demo) { location.reload(); return; }
+  if (demo) demoReset();
   elm.demo = !!demo;
   if (!dev) autoStop();
   try {
@@ -48,23 +52,52 @@ async function start(demo, dev) {
       const name = await elm.connect(dev);
       addLog('i', 'Pripojené: ' + name);
       elm.onDisconnect = () => {
-        const was = state.running; state.running = false; toggleButtons(false);
+        const was = state.linkUp; state.linkUp = false; state.running = false; toggleButtons(false);
+        dropLive(); render();
         setStatus('Adaptér odpojený', 'err');
         if (was && !state.userStop) { addLog('i', 'Spojenie stratené – automaticky sa pripojím znova'); setTimeout(autoStart, 2000); }
       };
     }
     state.userStop = false;
     await initElm();
+    if (!elm.demo && elm.device && elm.device.gatt && !elm.device.gatt.connected) throw new Error('spojenie sa prerušilo počas nastavovania');
+    state.linkUp = true;
     toggleButtons(true);
-    state.running = true;
-    pollLoop();
+    resumePoll();
   } catch (e) {
     addLog('i', 'Chyba: ' + e.message);
     setStatus(e.name === 'NotFoundError' ? 'Výber zrušený' : 'Chyba: ' + e.message, 'err');
   }
 }
 
-function stop() { autoStop(); state.userStop = true; state.running = false; elm.disconnect(); toggleButtons(false); setStatus(elm.demo ? 'Ukážka zastavená' : 'Odpojené'); }
+function stop() {
+  autoStop(); state.userStop = true; state.linkUp = false; state.running = false;
+  if (elm.demo) { location.reload(); return; } // vymyslené dáta nesmú ostať v pamäti pri skutočnom aute
+  elm.disconnect(); toggleButtons(false); dropLive(); render(); setStatus('Odpojené');
+}
+// Ukážka beží s prázdnou históriou v pamäti; uložené údaje sa jej netýkajú.
+function demoReset() {
+  autoStop(); state.values = {}; state.raw = {}; hist = []; longH = []; regens = []; trips = []; starts = [];
+  curRegen = null; bucket = null; trip = null; tripOff = 0;
+}
+// Pozastavenie bežného čítania pre test/sken. Vždy beží najviac jedna slučka.
+async function pausePoll() { state.running = false; await elm.queue; await state.loop; }
+function resumePoll() {
+  if (!state.linkUp) return; // medzitým sa auto odpojilo
+  state.running = true;
+  state.loop = Promise.resolve(state.loop).then(pollLoop).catch(e => addLog('i', 'Chyba čítania: ' + e.message));
+}
+// Po strate spojenia zahodí okamžité hodnoty (otáčky, teploty…); pomalé údaje o filtri ostanú zobrazené.
+function dropLive() {
+  state.raw = {};
+  const keep = ECU.params.filter(p => p.g === 'fap' && !['fapTemp', 'dp', 'regenOn', 'equipOn'].includes(p.id)).map(p => p.id).concat('dtc');
+  for (const k of Object.keys(state.values)) if (!keep.includes(k)) delete state.values[k];
+}
+// Otáčky načítané práve teraz (nie posledné známe). null = nepodarilo sa overiť. Volať len pri pozastavenom čítaní.
+async function freshRpm() {
+  const r = normalizeResponse(await cmd(req('21C9'), 3000));
+  return r.ok && !r.negative ? decodeParam(ECU.params.find(p => p.id === 'rpm'), r.resp) : null;
+}
 
 function toggleButtons(on) {
   $('#btnConnect').hidden = on; $('#btnDemo').hidden = on; $('#btnStop').hidden = !on;
@@ -72,6 +105,7 @@ function toggleButtons(on) {
 
 async function initElm() {
   setStatus('Nastavujem adaptér…', 'busy');
+  ECU.header = '6A8'; state.session = false; state.autoRx = false; fails = 0; // zvyšky z predošlého pokusu
   await cmd('ATZ', 4000);
   for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP6', 'ATAT1', 'ATST96',
     'ATSH' + ECU.header, 'ATCRA' + ECU.response, 'ATFCSH' + ECU.header, 'ATFCSD300000', 'ATFCSM1', 'ATCAF1']) {
@@ -111,7 +145,7 @@ async function initElm() {
     addLog('i', 'Skúšam: ' + what);
     await prep();
     r = await probe(what);
-    if (r) { addLog('i', 'Motor odpovedá (' + what + ')'); localStorage.setItem('fapStep', what); break; }
+    if (r) { addLog('i', 'Motor odpovedá (' + what + ')'); if (!elm.demo) localStorage.setItem('fapStep', what); break; }
   }
   if (!r) {
     // diagnostika: odpovedá auto vôbec na štandardné OBD2?
@@ -149,7 +183,7 @@ async function unlockBlocks() {
   const test = async () => { const r = normalizeResponse(await cmd(req('21C9'), 3000)); addLog('i', '21C9 → ' + (r.ok ? r.payload.substring(0, 12) : r.err)); return r.ok && !r.negative; };
   setStatus('Sprístupňujem dáta FAP…', 'busy');
   if (await test()) { addLog('i', 'Bloky 21C9–21CD dostupné'); return true; }
-  for (const seq of [['10C0'], ['10A4'], ['10C0', '10A4'], ['2180'], ['1085'], ['1081']]) {
+  for (const seq of [['10C0'], ['10A4'], ['10C0', '10A4'], ['2180'], ['1081']]) {
     addLog('i', 'Skúšam reláciu: ' + seq.join(' + '));
     for (const c of seq) await cmd(c, 3000);
     state.session = true;
@@ -196,28 +230,41 @@ async function recover() {
   if (state.kline) { await cmd('ATFI', 6000); for (const c of ['81', '10C0', '10A4']) await cmd(c, 3000); }
   else {
     if (state.startComm) await state.startComm(); else await cmd('81', 3000);
-    const u = localStorage.getItem('fapUnlock'); if (u && u !== 'kline') for (const c of u.split(',')) await cmd(c, 3000);
+    const u = localStorage.getItem('fapUnlock'); if (u && u !== 'kline' && !u.includes('1085')) for (const c of u.split(',')) await cmd(c, 3000);
   }
-  fails = 0; setStatus('Pripojené k motoru', 'ok');
+  fails = 0;
+  const r = normalizeResponse(await cmd(state.blocksOk ? req('21C9') : '21FE', 3000));
+  if (r.ok && !r.negative) { state.lastSeen = Date.now(); setStatus('Pripojené k motoru', 'ok'); return; }
+  setStatus('Motor neodpovedá – vypnuté zapaľovanie? Skúšam ďalej.', 'busy');
+  if (Date.now() - state.lastSeen > 10000) dropLive();
+  await new Promise(res => setTimeout(res, 1000));
+}
+// Všetko, čo musí bežať pri každom prečítaní – aj počas sledovania klímy a prieskumu.
+function onSample() { computeValues(); guessRegen(); trackRegen(); evalHealth(); render(); }
+async function readBlock(b) {
+  const r = normalizeResponse(await cmd(req(b))); noteResult(r);
+  if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = Date.now(); if (b === '21CC') { computeValues(); trackStart(); } }
 }
 async function pollLoop() {
   let n = 0, lastTester = Date.now();
   while (state.running) {
-    if (fails >= 6) await recover();
+    if (fails >= 6) { await recover(); onSample(); }
     if (state.session && Date.now() - lastTester > 2000) { await cmd('3E'); lastTester = Date.now(); }
-    if (state.explore && state.explore.ids.length) { await exploreTick(); continue; }
+    if (state.explore && state.explore.ids.length) { await exploreTick(); if (state.running) onSample(); continue; }
     if (clim.on) { await climTick(); continue; }
     if (!state.blocksOk) await obdPoll();
-    else for (const b of ECU.blocks) {
+    // kľúč zapnutý, motor stojí: napätie čítame čo najčastejšie, aby sa zachytil pokles pri štarte
+    else for (const b of state.values.rpm < 600 && n % 6 ? ['21CC', '21C9'] : ECU.blocks) {
       if (!state.running) return;
-      const r = normalizeResponse(await cmd(req(b))); noteResult(r);
-      if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = Date.now(); }
+      await readBlock(b);
     }
+    if (!state.running) return;
     if (n % 20 === 0) {
       const d = normalizeResponse(await cmd('17FF00'));
       if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
     }
-    computeValues(); guessRegen(); trackRegen(); evalHealth(); render(); n++;
+    if (!state.running) return;
+    onSample(); n++;
   }
 }
 
@@ -289,7 +336,7 @@ function render() {
     $('#regenTxt').className = 'regen ' + (rOn ? 'bad' : '');
   } else { $('#regenTxt').textContent = 'čakám na dáta'; $('#regenTxt').className = 'regen'; }
   const [rt] = regenText(); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
-  renderChart(); renderRegens(); renderNight(); renderHealth(); renderTrips();
+  renderChart(); renderRegens(); renderNight(); renderHealth(); renderTrips(); renderStarts();
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
@@ -301,7 +348,7 @@ async function scanIds() {
   const found = [], refused = [], silent = [];
   state.explore = { ids: [], base: {}, prev: {}, min: {}, max: {} };
   $('#scanOut').textContent = 'Skenujem 21C0 – 21FF…';
-  const wasRunning = state.running; state.running = false; await elm.queue;
+  await pausePoll();
   for (let id = 0xC0; id <= 0xFF; id++) {
     const c = '21' + id.toString(16).toUpperCase();
     let r = normalizeResponse(await cmd(req(c), 2500));
@@ -321,7 +368,7 @@ async function scanIds() {
   addLog('i', scanTxt.replace(/\n/g, ' | '));
   $('#scanOut').textContent = scanTxt;
   $('#exploreIds').value = found.join(' ');
-  state.running = wasRunning; if (wasRunning) pollLoop();
+  resumePoll();
 }
 
 // ---------- štandardné OBD2 (mode 01) – čo motor ponúka ----------
@@ -335,7 +382,7 @@ function obdData(text, pid) {
 async function obdCheck() {
   if (!state.running) { flash('Najprv sa pripoj'); return; }
   const out = $('#scanOut'); out.textContent = 'Pýtam sa motora na štandardné OBD2 hodnoty…';
-  const wasRunning = state.running; state.running = false; state.explore = null; await elm.queue;
+  state.explore = null; await pausePoll();
   const sup = [];
   try {
     await cmd('ATSH7DF'); await cmd('ATAR');
@@ -358,7 +405,7 @@ async function obdCheck() {
     out.textContent = lines.join('\n');
   } catch (e) { out.textContent = 'Chyba: ' + e.message; }
   await cmd('ATSH' + ECU.header); await cmd(state.autoRx ? 'ATAR' : 'ATCRA' + ECU.response);
-  state.running = wasRunning; if (wasRunning) pollLoop();
+  resumePoll();
 }
 
 function startExplore() {
@@ -374,6 +421,7 @@ async function exploreTick() {
   let r = normalizeResponse(await cmd(req(c))); noteResult(r);
   if (r.ok && r.negative && req(c) !== c) { const r2 = normalizeResponse(await cmd(c)); if (r2.ok && !r2.negative) { REQ_PLAIN.add(c); r = r2; } }
   if (!r.ok || r.negative) return;
+  state.lastSeen = Date.now(); if (ECU.blocks.includes(c)) state.raw[c] = r.resp;
   const bytes = r.payload.substring(4).match(/../g) || [];
   ex.base[c] ??= bytes; ex.min[c] ??= bytes.map(b => parseInt(b, 16)); ex.max[c] ??= bytes.map(b => parseInt(b, 16));
   bytes.forEach((b, i) => { const n = parseInt(b, 16); ex.min[c][i] = Math.min(ex.min[c][i] ?? n, n); ex.max[c][i] = Math.max(ex.max[c][i] ?? n, n); });
@@ -406,12 +454,11 @@ async function climRead(b) {
 async function climTick() {
   // 1) motor
   clim.n = (clim.n || 0) + 1;
-  for (const b of clim.n % 5 === 1 ? ['21CD', '21C9', '21CA'] : ['21CD', '21C9']) {
-    const r = normalizeResponse(await cmd(req(b))); noteResult(r);
-    if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = Date.now(); }
-  }
-  computeValues();
+  // 21CB vždy: stráženie regenerácie nesmie počas sledovania klímy vypadnúť
+  for (const b of clim.ok === false || clim.n % 5 === 1 ? ECU.blocks : ['21CD', '21C9', '21CB']) { if (!state.running) return; await readBlock(b); }
+  onSample();
   // 2) klimatizačná jednotka
+  if (clim.ok !== false) { // nedostupnú jednotku už zbytočne neoslovujeme
   await climHeader(CLIM.header, CLIM.response, clim.vmode);
   if (!clim.opened) await climOpen(); else await cmd('3E');
   let got = 0;
@@ -419,7 +466,7 @@ async function climTick() {
     const r = await climRead(b);
     if (r.ok && !r.negative) { got++; for (const p of CLIM.params) if (p.cmd === b) { const x = decodeParam(p, r.resp); if (x !== null) clim.v[p.id] = x; } }
   }
-  if (got) { clim.ok = true; clim.miss = 0; try { localStorage.setItem('fapClimV', clim.vmode); } catch {} }
+  if (got) { clim.ok = true; clim.miss = 0; if (!elm.demo) try { localStorage.setItem('fapClimV', clim.vmode); } catch {} }
   else if (++clim.miss >= 3) { // 3 cykly ticho → druhý režim ATV a nová relácia
     clim.miss = 0; clim.tries = (clim.tries || 0) + 1;
     clim.vmode = clim.vmode === 'ATV1' ? 'ATV0' : 'ATV1'; clim.opened = false;
@@ -427,6 +474,7 @@ async function climTick() {
     if (clim.tries >= 4 && clim.ok !== true) clim.ok = false;
   }
   await climHeader(ECU.header, ECU.response, state.engV || 'ATV0');
+  }
   // 3) záznam
   const v = state.values, c = clim.v, now = Date.now();
   clim.rows.push([now, c.evap, c.blow, v.ac, c.vent, c.recirc, c.mix, v.fan, v.speed, v.rpm, v.coolant, 0, v.mafTemp]);
@@ -568,7 +616,7 @@ async function climScan() {
   if (!state.running) return flash('Najprv sa pripoj k autu (motor beží alebo kľúč ON).');
   if (clim.on) return flash('Najprv zastav sledovanie klímy.');
   const out = $('#climScanOut'); out.textContent = 'Hľadám… (asi 1 minúta)';
-  state.running = false; await elm.queue;
+  await pausePoll();
   const lines = [], good = r => r && !/NO ?DATA|STOPPED|\?|ERROR|^\s*$/i.test(r);
   const q = async c => (await cmd(c, 900)).replace(/[\r\n>]+/g, ' ').trim();
   try {
@@ -586,7 +634,7 @@ async function climScan() {
   } finally {
     await cmd('ATH0'); await climHeader(ECU.header, ECU.response, state.engV || 'ATV0');
     if (state.session && state.startComm) await state.startComm();
-    state.running = true; pollLoop();
+    resumePoll();
   }
   const hit = lines.filter(l => l.includes('✓'));
   out.textContent = (hit.length ? `Odpovedalo ${hit.length}× – pošli mi Denník.\n` : 'Nikto neodpovedal – pošli mi Denník.\n') + lines.join('\n');
@@ -604,7 +652,7 @@ setInterval(() => { if (state.recording) $('#btnRec').textContent = '■ Zastavi
 // záloha rozbehnutého záznamu – ak sa stránka zavrie/obnoví, dá sa uložiť neskôr
 setInterval(() => {
   if (!state.recording || !state.rec.length || elm.demo) return;
-  try { localStorage.setItem('fapRecBak', JSON.stringify(state.rec)); } catch {}
+  store('fapRecBak', state.rec);
 }, 20000);
 function showRecBak() {
   let n = 0; try { n = (JSON.parse(localStorage.getItem('fapRecBak') || '[]')).length; } catch {}
@@ -621,9 +669,9 @@ function stamp() { return new Date().toISOString().slice(0, 16).replace(/[:T]/g,
 async function shareFile(name, text, type) {
   const file = new File([text], name, { type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: name }); return true; } catch (e) { if (e && e.name === 'AbortError') return false; }
   }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); return true;
 }
 function exportRec(rec) {
   const csv = 'cas;prikaz;odpoved\n' + rec.map(r => `${new Date(r[0]).toISOString()};${r[1]};${r[2]}`).join('\n')
@@ -641,26 +689,50 @@ function showNoBt() {
 }
 
 // ---------- história: graf a regenerácie ----------
+// Ukladanie s kontrolou: plné úložisko sa musí prejaviť, nie potichu stratiť históriu.
+function store(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); $('#storeBar').hidden = true; return true; }
+  catch (e) { addLog('i', 'Uloženie ' + key + ' zlyhalo: ' + e.name); $('#storeBar').hidden = false; return false; }
+}
 const HIST_MS = 60 * 60 * 1000;
 let hist = []; try { hist = JSON.parse(localStorage.getItem('fapHist') || '[]').filter(h => Date.now() - h[0] < HIST_MS); } catch {}
 let regens = []; try { regens = JSON.parse(localStorage.getItem('fapRegens') || '[]'); } catch {}
 let curRegen = null, lastHist = 0, lastSave = 0;
+// Počítadlo km s FAP skáče po 8 km – medzi skokmi ho spresní rýchlosť. Zároveň ráta vzdialenosť jazdy.
+const odo = { base: null, add: 0, t: 0 };
+function trackKm(v, now) {
+  const d = v.speed != null && odo.t ? v.speed * Math.min(5000, now - odo.t) / 3.6e6 : 0;
+  odo.t = now; if (trip && d) trip.dist = (trip.dist || 0) + d;
+  if (v.fapKm == null) return;
+  if (v.fapKm !== odo.base) { odo.base = v.fapKm; odo.add = 0; } else odo.add = Math.min(7.9, odo.add + d);
+  v.kmFine = odo.base + odo.add;
+}
 function trackRegen() {
   const v = state.values, now = Date.now();
+  trackKm(v, now);
   const save = !elm.demo; // ukážka sa neukladá
   trackSample(v, now, save);
   if (v.regenOn == null) return;
+  if (curRegen && v.regenOn === 1 && now - curRegen.end > 10 * 60000) closeRegen(save, true); // nová, stará ostala neukončená
   if (v.regenOn === 1 && !curRegen) {
     curRegen = { start: now, end: now, km0: v.fapKm, km1: v.fapKm, soot0: v.sootG, soot1: v.sootG, tMax: v.fapTemp || 0, dpMax: v.dp || 0, partial: !hist.length || (hist[hist.length - 1] && hist[hist.length - 1][3] === 1) };
     addLog('i', 'Regenerácia začala');
   }
   if (curRegen) {
+    const cut = now - curRegen.end > 60000; // výpadok alebo vypnutý motor – koniec sme nevideli
+    if (v.regenOn === 0 && cut) return closeRegen(save, true);
     curRegen.end = now; curRegen.km1 = v.fapKm; curRegen.soot1 = v.sootG;
     curRegen.tMax = Math.max(curRegen.tMax, v.fapTemp || 0); curRegen.dpMax = Math.max(curRegen.dpMax, v.dp || 0);
     curRegen.prevKm = v.lastRegen; curRegen.avgKm = v.avgRegen;
-    if (save) localStorage.setItem('fapCurRegen', JSON.stringify(curRegen));
-    if (v.regenOn === 0) { regens.unshift(curRegen); regens = regens.slice(0, 200); if (save) { localStorage.setItem('fapRegens', JSON.stringify(regens)); localStorage.removeItem('fapCurRegen'); } addLog('i', 'Regenerácia skončila'); curRegen = null; }
+    if (save) store('fapCurRegen', curRegen);
+    if (v.regenOn === 0) closeRegen(save, false);
   }
+}
+function closeRegen(save, cut) {
+  if (cut) curRegen.cut = true;
+  regens.unshift(curRegen); regens = regens.slice(0, 200); curRegen = null;
+  if (save) { store('fapRegens', regens); localStorage.removeItem('fapCurRegen'); }
+  addLog('i', cut ? 'Regenerácia – koniec nezachytený' : 'Regenerácia skončila');
 }
 // Dlhodobá história: 1 záznam za minútu jazdy [čas, km s FAP, teplota priemer, teplota max, ΔP priemer, sadze, regen]
 let longH = []; try { longH = JSON.parse(localStorage.getItem('fapLong') || '[]'); } catch {}
@@ -672,11 +744,17 @@ function trackLong(v, now, save) {
   if (v.dp != null) { bucket.ds += v.dp; bucket.dn++; }
   if (v.regenOn === 1) bucket.rg = 1;
   if (now - bucket.t < (elm.demo ? 5000 : 60000)) return;
-  longH.push([now, v.fapKm == null ? null : Math.round(v.fapKm * 10) / 10, Math.round(bucket.ts / bucket.n), Math.round(bucket.tm),
+  longH.push([now, v.kmFine == null ? null : Math.round(v.kmFine * 10) / 10, Math.round(bucket.ts / bucket.n), Math.round(bucket.tm),
     bucket.dn ? Math.round(bucket.ds / bucket.dn) : null, v.sootG == null ? null : Math.round(v.sootG * 100) / 100, bucket.rg]);
   bucket = null;
-  if (longH.length > 60000) longH.splice(0, longH.length - 60000); // ~1000 hodín jazdy
-  if (save) try { localStorage.setItem('fapLong', JSON.stringify(longH)); } catch {}
+  if (longH.length > 30000) longH = thin(longH, 10000);
+  if (save) store('fapLong', longH);
+}
+// Po ~500 hodinách jazdy zlúči najstaršie minúty po dvoch – nič sa nezahodí, len má menšie rozlíšenie.
+function thin(rows, n) {
+  const mean = (a, b) => a == null ? b : b == null ? a : Math.round((a + b) * 50) / 100, out = [];
+  for (let i = 0; i < n; i += 2) { const a = rows[i], b = rows[i + 1]; out.push([b[0], b[1], mean(a[2], b[2]), Math.max(a[3], b[3]), mean(a[4], b[4]), b[5], a[6] || b[6] ? 1 : 0]); }
+  return out.concat(rows.slice(n));
 }
 // Regenerácie, ktoré prebehli bez appky: riadiaca jednotka hlási, pred koľkými km bola posledná.
 function trackOffline(v, now, save) {
@@ -684,11 +762,11 @@ function trackOffline(v, now, save) {
   const at = Math.round(v.fapKm - v.lastRegen);
   const prev = +localStorage.getItem('fapRegenAt');
   if (!prev || at < prev - 50) { localStorage.setItem('fapRegenAt', at); return; } // prvé pripojenie alebo vyčistený filter
-  if (at - prev <= 5) return;
+  if (at - prev <= 20) return; // počítadlo skáče po 8 km, menší rozdiel nie je nová regenerácia
   const recent = curRegen || (regens[0] && regens[0].end && now - regens[0].end < 15 * 60000);
   if (!recent) {
     regens.unshift({ offline: true, atKm: at, found: now, avgKm: v.avgRegen });
-    regens = regens.slice(0, 200); localStorage.setItem('fapRegens', JSON.stringify(regens));
+    regens = regens.slice(0, 200); store('fapRegens', regens);
     addLog('i', `Zistená regenerácia mimo appky pri ${at} km s FAP`);
   }
   localStorage.setItem('fapRegenAt', at);
@@ -699,9 +777,19 @@ function trackSample(v, now, save) {
   lastHist = now;
   hist.push([now, Math.round(v.fapTemp), v.dp == null ? null : Math.round(v.dp), v.regenOn === 1 ? 1 : 0]);
   while (hist.length && now - hist[0][0] > HIST_MS) hist.shift();
-  if (save && now - lastSave > 60000) { lastSave = now; try { localStorage.setItem('fapHist', JSON.stringify(hist)); } catch {} }
+  if (save && now - lastSave > 60000) { lastSave = now; store('fapHist', hist); }
 }
 try { const c = JSON.parse(localStorage.getItem('fapCurRegen') || 'null'); if (c && Date.now() - c.end < 10 * 60000) curRegen = c; } catch {}
+
+// Jednorazové vyčistenie po starších verziách: vymyslené dáta z Ukážky (km 8504–8700) a falošné „regenerácie bez appky“
+// spred prvého pripojenia (skoky počítadla po 8 km).
+if (!localStorage.getItem('fapClean39')) {
+  const fake = k => k >= 8504 && k <= 8700, real = longH.some(h => h[1] > 9000);
+  if (real) { longH = longH.filter(h => !fake(h[1])); regens = regens.filter(r => !fake(r.km0)); }
+  const first = longH.find(h => h[1] != null);
+  if (first) regens = regens.filter(r => !(r.offline && r.atKm < first[1] - 8));
+  if (store('fapLong', longH) && store('fapRegens', regens)) localStorage.setItem('fapClean39', '1');
+}
 
 let chartMode = 'live';
 document.querySelectorAll('#chartMode button').forEach(b => b.onclick = () => {
@@ -722,7 +810,7 @@ function renderLong() {
   if (pts.length < 2) { $('#chart').innerHTML = '<p class="muted small">Dlhodobý graf sa naplní po prvých minútach jazdy s pripojenou appkou.</p>'; $('#chartNote').textContent = ''; return; }
   // súvislá os km (po vyčistení filtra km začnú od nuly – pokračujeme ďalej)
   let off = 0; const xs = [pts[0][1]];
-  for (let i = 1; i < pts.length; i++) { if (pts[i][1] < pts[i - 1][1] - 1) off += pts[i - 1][1] - pts[i][1]; xs.push(pts[i][1] + off); }
+  for (let i = 1; i < pts.length; i++) { if (pts[i][1] < pts[i - 1][1] - 50) off += pts[i - 1][1] - pts[i][1]; xs.push(Math.max(xs[i - 1], pts[i][1] + off)); }
   const xMax = xs[xs.length - 1], range = chartMode === 'all' ? Math.max(1, xMax - xs[0]) : +chartMode, x0 = xMax - range;
   const W = 340, H = 170, L = 30, R = 30, T = 8, B = 18;
   const x = k => L + (k - x0) / range * (W - L - R);
@@ -759,14 +847,102 @@ function renderRegens() {
   const row = (r, live) => {
     if (r.offline) return `<div class="rg"><b>Regenerácia bez appky · pri ${Math.round(r.atKm).toLocaleString('sk-SK')} km s FAP</b><small>zistené ${new Date(r.found).toLocaleDateString('sk-SK')} z údajov riadiacej jednotky – teplotu a dĺžku nepoznáme</small></div>`;
     const d = new Date(r.start);
-    const km = r.km1 != null && r.km0 != null ? Math.round(r.km1 - r.km0) : null;
+    const km = r.km1 != null && r.km0 != null ? '~' + Math.round(r.km1 - r.km0) : null;
     const soot = r.soot0 != null && r.soot1 != null ? `sadze ${r.soot0.toFixed(2)} → ${r.soot1.toFixed(2)} g/l · ` : '';
-    return `<div class="rg"><b>${live ? '🔥 práve beží · ' : ''}${d.toLocaleDateString('sk-SK')} ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })} · ${fmtD(r.end - r.start)}${r.partial ? ' (zachytená len časť)' : ''}</b>`
+    return `<div class="rg"><b>${live ? '🔥 práve beží · ' : ''}${d.toLocaleDateString('sk-SK')} ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })} · ${fmtD(r.end - r.start)}${r.cut ? ' (koniec nezachytený – možno prerušená)' : r.partial ? ' (zachytená len časť)' : ''}</b>`
       + `<small>max ${Math.round(r.tMax)} °C · max ΔP ${Math.round(r.dpMax)} mbar · ${soot}${km != null ? 'počas nej ' + km + ' km · ' : ''}${r.prevKm != null ? 'predchádzajúca pred ' + Math.round(r.prevKm) + ' km' : ''}</small></div>`;
   };
   const v = state.values;
   const head = v.lastRegen != null ? `<div class="rg"><b>Podľa riadiacej jednotky</b><small>posledná pred ${fmt(v.lastRegen)} km · priemer 10 posledných ${fmt(v.avgRegen)} km</small></div>` : '';
   $('#regenHist').innerHTML = head + (curRegen ? row(curRegen, true) : '') + regens.map(r => row(r)).join('') || '<p class="muted small">Zatiaľ žiadna zachytená regenerácia.</p>';
+}
+
+
+// ---------- test štartu: pokles napätia batérie pri štartovaní ----------
+// Pri zapnutom kľúči sa napätie číta ~3× za sekundu. Najnižšia vzorka je horný odhad skutočného minima.
+let starts = []; try { starts = JSON.parse(localStorage.getItem('fapStarts') || '[]'); } catch {}
+let sBuf = [], sPend = null;
+function trackStart() {
+  const v = state.values, now = Date.now();
+  if (v.batt == null || v.rpm == null) return;
+  if (sBuf.length && now - sBuf[sBuf.length - 1][0] > 5000) { sBuf = []; sPend = null; } // výpadok
+  sBuf.push([now, v.batt, v.rpm]); while (now - sBuf[0][0] > 30000) sBuf.shift();
+  if (!sPend) {
+    const i = sBuf.length - 1;
+    if (v.rpm > 600 && i > 0 && sBuf[i - 1][2] <= 600 && sBuf.some(x => x[2] === 0)) sPend = { t: now };
+    return;
+  }
+  if (v.rpm < 300) { sPend = null; return; } // motor hneď zhasol
+  if (now - sPend.t < 8000) return;
+  const win = sBuf.filter(x => x[0] > sPend.t - 8000 && x[0] <= sPend.t + 1500);
+  const low = win.reduce((a, b) => b[1] < a[1] ? b : a);
+  const rest = sBuf.filter(x => x[2] === 0 && x[0] < low[0] - 300).map(x => x[1]).sort((a, b) => a - b);
+  sPend = null;
+  const restV = rest.length ? rest[rest.length >> 1] : null;
+  if (restV == null || restV - low[1] < 0.5) { addLog('i', 'Test štartu: pokles napätia sa nezachytil'); return; }
+  const s = { t: now, rest: restV, min: low[1], chg: v.batt, cool: v.coolant == null ? null : v.coolant };
+  starts.unshift(s); starts = starts.slice(0, 500);
+  if (!elm.demo) store('fapStarts', starts);
+  addLog('i', `Test štartu: pokoj ${restV.toFixed(1)} V, najmenej ${s.min.toFixed(1)} V, nabíjanie ${s.chg.toFixed(1)} V`);
+  if (startLevel(s) === 'bad') flash(`Slabý štart: napätie kleslo na ${s.min.toFixed(1)} V. Daj otestovať batériu.`);
+}
+const startLevel = s => s.min < 9 ? 'bad' : s.min < 9.6 ? 'warn' : 'ok';
+function renderStarts() {
+  const box = $('#startList'); if (!box) return;
+  if (!starts.length) { box.innerHTML = '<p class="muted small">Zatiaľ žiadny štart. Zapni kľúč, pripoj appku, počkaj pár sekúnd na údaje a až potom naštartuj.</p>'; return; }
+  const V = x => x.toFixed(1).replace('.', ',') + ' V', s = starts[0];
+  // porovnanie len so štartmi pri podobnej teplote motora
+  const like = starts.slice(1).filter(x => x.cool != null && s.cool != null && Math.abs(x.cool - s.cool) <= 10).slice(0, 10);
+  const avg = like.length >= 3 ? like.reduce((a, x) => a + x.min, 0) / like.length : null;
+  const txt = { bad: 'slabý štart – daj otestovať batériu', warn: 'na hranici – sleduj', ok: 'v poriadku' };
+  box.innerHTML = (avg != null ? `<p class="small ${s.min < avg - 0.5 ? 'startworse' : 'muted'}">Posledný štart ${V(s.min)}, bežne pri podobnej teplote ${V(avg)}${s.min < avg - 0.5 ? ' – horšie než zvyčajne' : ''}.</p>` : '')
+    + starts.slice(0, 15).map(x => `<div class="hrow ${startLevel(x)}"><i></i><div><b>${new Date(x.t).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}${x.cool != null ? ' · motor ' + Math.round(x.cool) + ' °C' : ''}</b><span>najmenej ${V(x.min)}</span><small>${txt[startLevel(x)]} · pred štartom ${V(x.rest)} · potom ${V(x.chg)}</small></div></div>`).join('');
+}
+
+// ---------- záloha a obnova histórie ----------
+const BAK_TAG = 'fap-monitor-zaloha';
+async function backupSave() {
+  if (elm.demo) return flash('V ukážke sa nezálohuje.');
+  const data = { long: longH, regens, trips, starts, regenAt: +localStorage.getItem('fapRegenAt') || null };
+  if (!longH.length && !regens.length && !trips.length && !starts.length) return flash('Zatiaľ nie je čo zálohovať.');
+  if (await shareFile('fap-zaloha-' + stamp() + '.txt', JSON.stringify({ app: BAK_TAG, v: 1, created: Date.now(), data }), 'text/plain')) { localStorage.setItem('fapBakAt', Date.now()); renderBackup(); }
+}
+// Súbor zvonka: prevezmú sa len známe polia správneho typu.
+function backupClean(d) {
+  const num = x => typeof x === 'number' && isFinite(x) ? x : null, list = x => Array.isArray(x) ? x.filter(y => y && typeof y === 'object') : [];
+  const pick = (o, ks) => { const r = {}; for (const k of ks) if (num(o[k]) != null) r[k] = o[k]; return r; };
+  const flags = (o, r, ks) => { for (const k of ks) if (o[k]) r[k] = true; return r; };
+  return {
+    long: list(d.long).filter(h => Array.isArray(h) && h.length === 7 && num(h[0]) && num(h[2]) != null && num(h[3]) != null).map(h => h.map(num)),
+    regens: list(d.regens).map(r => flags(r, pick(r, ['start', 'end', 'km0', 'km1', 'soot0', 'soot1', 'tMax', 'dpMax', 'prevKm', 'avgKm', 'atKm', 'found']), ['partial', 'cut', 'offline']))
+      .filter(r => r.offline ? r.atKm != null && r.found : r.start && r.end && r.tMax != null && r.dpMax != null),
+    trips: list(d.trips).map(t => { const r = pick(t, ['start', 'last', 'upd', 'km0', 'km1', 'dist', 'regen']); r.mx = pick(t.mx || {}, ['cool', 'oil', 'fap', 'speed', 'batt']); r.it = {};
+      for (const h of HEALTH) { const i = t.it && t.it[h.id]; if (i) r.it[h.id] = { w: num(i.w) || 0, b: num(i.b) || 0, worst: i.worst === 'bad' ? 'bad' : 'warn', val: String(i.val || '').slice(0, 80), note: String(i.note || '').slice(0, 120) }; }
+      return r; }).filter(t => t.start && t.last),
+    starts: list(d.starts).map(x => Object.assign({ cool: null }, pick(x, ['t', 'rest', 'min', 'chg', 'cool']))).filter(x => x.t && x.rest != null && x.min != null && x.chg != null),
+    regenAt: num(d.regenAt),
+  };
+}
+async function backupLoad(file) {
+  const out = t => { $('#bakOut').textContent = t; };
+  if (state.linkUp || elm.demo) return out('Najprv sa odpoj od auta, potom obnov zálohu.');
+  let j = null; try { j = JSON.parse(await file.text()); } catch {}
+  if (!j || j.app !== BAK_TAG || !j.data) return out('Toto nie je záloha z FAP Monitora.');
+  const d = backupClean(j.data);
+  // zlúčenie: nič z telefónu sa nestratí, pridá sa len to, čo chýba
+  const join = (a, b, key) => { const m = new Map(); for (const x of b.concat(a)) m.set(key(x), x); return [...m.values()].sort((x, y) => key(y) - key(x)); };
+  const nl = join(longH, d.long, h => h[0]).reverse(), nr = join(regens, d.regens, r => r.start || r.found), nt = join(trips, d.trips, t => t.start), ns = join(starts, d.starts, x => x.t);
+  const old = [longH, regens, trips, starts], added = [nl, nr, nt, ns].map((x, i) => x.length - old[i].length);
+  const ok = store('fapLong', nl) && store('fapRegens', nr) && store('fapTrips', nt) && store('fapStarts', ns);
+  if (!ok) { [['fapLong', longH], ['fapRegens', regens], ['fapTrips', trips], ['fapStarts', starts]].forEach(([k, x]) => store(k, x)); return out('Obnova sa nezmestila do úložiska telefónu. Pôvodná história ostala.'); }
+  longH = nl; regens = nr; trips = nt; starts = ns;
+  if (d.regenAt && !localStorage.getItem('fapRegenAt')) localStorage.setItem('fapRegenAt', d.regenAt);
+  out(`Obnovené ✓ Pridané: ${added[2]} jázd, ${added[1]} regenerácií, ${added[3]} štartov, ${added[0]} minút grafu.`);
+  render(); renderBackup();
+}
+function renderBackup() {
+  const at = +localStorage.getItem('fapBakAt');
+  $('#bakInfo').textContent = `V telefóne: ${trips.length} jázd, ${regens.length} regenerácií, ${starts.length} štartov, ${longH.length} minút grafu. ` + (at ? 'Posledná záloha ' + new Date(at).toLocaleDateString('sk-SK') + '.' : 'Zatiaľ bez zálohy.');
 }
 
 // ---------- zdravie motora: skutočná vs. požadovaná hodnota ----------
@@ -802,6 +978,7 @@ const HEALTH = [
       return { val: `${Math.round(v.egrPos)} / ${Math.round(v.egrReq)} %`, st: lvl(d, 10, 20), note: `rozdiel ${Math.round(d)} %` }; } },
   { id: 'batt', short: 'Batéria', label: 'Napätie batérie / nabíjanie', why: 'Slabá batéria = problémy pri štarte a elektronike. Pri behu motora má alternátor nabíjať 13,3–14,8 V.',
     f: v => { if (v.batt == null) return null; const run = v.rpm > 500;
+      if (run && state.runMin < 0.35) return { val: v.batt.toFixed(1) + ' V', st: 'na', note: 'po štarte – alternátor sa rozbieha' };
       const st = run ? (v.batt < 12.8 || v.batt > 15 ? 'bad' : v.batt < 13.2 || v.batt > 14.8 ? 'warn' : 'ok') : (v.batt < 11.9 ? 'bad' : v.batt < 12.3 ? 'warn' : 'ok');
       return { val: v.batt.toFixed(1) + ' V', st, note: run ? 'motor beží – nabíjanie' : 'motor stojí – stav batérie' }; } },
   { id: 'inj', short: 'Vstrekovače', label: 'Vstrekovače (rovnomernosť)', why: 'Na teplom voľnobehu majú mať všetky 4 podobný čas vstreku. Výrazne iný = opotrebovaný vstrekovač.',
@@ -829,19 +1006,20 @@ function evalHealth() {
 
 // ---------- história jázd: súhrn zdravia za každú jazdu ----------
 // Jazda začne pri naštartovaní (otáčky > 500), skončí po 60 s s vypnutým motorom alebo ak sa appka dlho neozve.
-let trips = []; try { trips = JSON.parse(localStorage.getItem('fapTrips') || '[]'); } catch {}
+let trips = []; try { trips = JSON.parse(localStorage.getItem('fapTrips') || '[]').filter(t => !t.demo); } catch {}
 let trip = null, tripOff = 0;
 try { trip = JSON.parse(localStorage.getItem('fapTripCur') || 'null'); } catch {}
 if (trip && Date.now() - trip.upd > 10 * 60000) endTrip(); // stará rozbehnutá jazda (appka bola zavretá)
-function tripSave() { if (!elm.demo) try { localStorage.setItem('fapTripCur', JSON.stringify(trip)); } catch {} }
+function tripSave() { if (!elm.demo) store('fapTripCur', trip); }
 function endTrip() {
   if (!trip) return;
   if (trip.last - trip.start >= 60000) {
     trips.unshift(trip); trips = trips.slice(0, 300);
-    if (!trip.demo) try { localStorage.setItem('fapTrips', JSON.stringify(trips)); } catch {}
+    if (!trip.demo) store('fapTrips', trips);
     addLog('i', 'Jazda uložená do histórie');
   }
-  trip = null; localStorage.removeItem('fapTripCur');
+  if (!trip.demo) localStorage.removeItem('fapTripCur');
+  trip = null;
 }
 function trackTrip(v) {
   const now = Date.now(), run = v.rpm > 500;
@@ -870,10 +1048,10 @@ function renderTrips() {
   const dur = ms => { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
   box.innerHTML = all.slice(0, 40).map(t => {
     const d = new Date(t.start), iss = tripIssues(t);
-    const km = t.km1 != null && t.km0 != null ? Math.max(0, Math.round(t.km1 - t.km0)) + ' km · ' : '';
+    const km = t.dist != null ? t.dist.toFixed(1).replace('.', ',') + ' km · ' : t.km1 != null && t.km0 != null ? '~' + Math.max(0, Math.round(t.km1 - t.km0)) + ' km · ' : '';
     const st = iss.some(x => x.it.b >= 10000) ? 'bad' : iss.length ? 'warn' : 'ok';
     const head = `${t.live ? '▶ práve teraz · ' : ''}${d.toLocaleDateString('sk-SK')} ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })} · ${km}${dur(t.last - t.start)}${t.regen ? ' · 🔥 regenerácia' : ''}`;
-    const body = iss.length ? iss.map(x => `<div class="ti ${x.it.b >= 10000 ? 'bad' : 'warn'}">⚠ <b>${x.h.short}</b> ${dur(x.it.b + x.it.w) === '0 min' ? '< 1 min' : dur(x.it.b + x.it.w)} · najhoršie ${x.it.val}${x.it.note ? ' (' + x.it.note + ')' : ''}</div>`).join('') : '<div class="ti ok">✓ bez problémov</div>';
+    const body = iss.length ? iss.map(x => `<div class="ti ${x.it.b >= 10000 ? 'bad' : 'warn'}">⚠ <b>${x.h.short}</b> ${dur(x.it.b + x.it.w) === '0 min' ? '< 1 min' : dur(x.it.b + x.it.w)} · najhoršie ${esc(x.it.val)}${x.it.note ? ' (' + esc(x.it.note) + ')' : ''}</div>`).join('') : '<div class="ti ok">✓ bez problémov</div>';
     const m = t.mx, f = (x, u) => x == null ? '–' : Math.round(x) + u;
     const stats = `kvapalina max ${f(m.cool, ' °C')} · olej max ${f(m.oil, ' °C')} · FAP max ${f(m.fap, ' °C')} · nabíjanie min ${m.batt == null ? '–' : m.batt.toFixed(1) + ' V'}`;
     return `<div class="trip ${st}"><b>${head}</b>${body}<small>${stats}</small></div>`;
@@ -892,9 +1070,9 @@ function renderHealth() {
 function renderNight() {
   if ($('#night').hidden) return;
   const v = state.values, on = v.regenOn === 1;
-  $('#nTemp').textContent = v.fapTemp == null ? '–' : Math.round(v.fapTemp);
+  $('#nTemp').textContent = v.fapTemp == null ? '–' : v.fapTemp <= 100 ? '≤100' : Math.round(v.fapTemp);
   $('#nSoot').textContent = v.sootG == null ? '–' : v.sootG.toFixed(2);
-  $('#nConn').textContent = state.running ? 'pripojené' : 'NEPRIPOJENÉ';
+  $('#nConn').textContent = state.linkUp && Date.now() - state.lastSeen < 15000 ? 'pripojené' : 'BEZ SPOJENIA S MOTOROM';
   const bad = HEALTH.filter(h => h.st === 'bad').map(h => h.short);
   $('#nRegen').textContent = on ? 'REGENERÁCIA BEŽÍ – nevypínaj motor' : bad.length ? '⚠ ' + bad.join(', ') : '';
   $('#night').classList.toggle('alarm', on || bad.length > 0);
@@ -926,12 +1104,12 @@ setNight(nightOn);
 // ---------- chyby: čítanie a mazanie ----------
 async function dtcRead() {
   if (!state.running) { $('#dtcOut').textContent = 'Najprv sa pripoj k autu.'; return; }
-  const was = state.running; state.running = false; await elm.queue;
+  await pausePoll();
   const d = normalizeResponse(await cmd('17FF00', 3000));
   if (d.ok && !d.negative) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); $('#dtcOut').textContent = 'Načítané ' + new Date().toLocaleTimeString('sk-SK'); $('#dtcOut').className = 'regen'; }
   else { $('#dtcOut').textContent = 'Chyby sa nepodarilo načítať (' + (d.err || d.payload) + ')'; $('#dtcOut').className = 'regen bad'; }
   render();
-  state.running = was; if (was) pollLoop();
+  resumePoll();
 }
 async function dtcClear() {
   const out = (t, c) => { $('#dtcOut').textContent = t; $('#dtcOut').className = 'regen ' + (c || ''); };
@@ -941,7 +1119,9 @@ async function dtcClear() {
   if (rpm > 0) { out('Motor beží – vypni ho, nechaj zapnutý kľúč a skús znova.', 'warn'); return; }
   const n = (state.dtcs || []).length;
   if (!confirm(`Vymazať ${n ? n + ' chýb' : 'chyby'} z pamäte motora?\n\nMotor vypnutý, kľúč zapnutý. Zmazané chyby sa už nedajú zobraziť.`)) return;
-  state.running = false; await elm.queue;
+  await pausePoll();
+  const live = await freshRpm();
+  if (live !== 0) { out(live == null ? 'Neviem overiť, že motor stojí. Mazanie nespustím.' : 'Motor beží – vypni ho, nechaj zapnutý kľúč a skús znova.', 'warn'); resumePoll(); return; }
   addLog('i', 'Mazanie chýb (14FF00)');
   out('Mažem…', 'warn');
   let r = normalizeResponse(await cmd('14FF00', 6000));
@@ -953,7 +1133,7 @@ async function dtcClear() {
   const left = (state.dtcs || []).length;
   out(ok ? (left ? `Vymazané, ale ${left} chýb sa hneď vrátilo – porucha stále trvá.` : 'Vymazané ✓ Pamäť chýb je prázdna.') : 'Riadiaca jednotka mazanie odmietla (' + (r.err || r.payload) + '). Pošli mi Denník.', ok && !left ? '' : 'bad');
   render();
-  state.running = true; pollLoop();
+  resumePoll();
 }
 async function dtcReadRaw() {
   const d = normalizeResponse(await cmd('17FF00', 3000));
@@ -971,13 +1151,15 @@ function actRender() {
 }
 async function actRun(t) {
   const out = (txt, c) => { $('#actOut').textContent = txt; $('#actOut').className = 'regen ' + (c || ''); };
-  if (!state.running) { out('Najprv sa pripoj k autu.', 'warn'); return; }
+  if (!state.running || act.running) { out('Najprv sa pripoj k autu.', 'warn'); return; }
   const rpm = state.values.rpm;
   if (rpm == null) { out('Neviem overiť, že motor stojí (chýbajú otáčky). Test nespustím.', 'warn'); return; }
   if (rpm > 0) { out('Motor beží (' + Math.round(rpm) + ' ot/min). Vypni motor, nechaj zapnutý kľúč a skús znova.', 'warn'); return; }
   if (!confirm(`Spustiť test: ${t.label}?\n\nMotor musí byť vypnutý, kľúč zapnutý. ${t.hint || ''}`)) return;
   act.running = true; act.stop = false; actRender();
-  state.running = false; await elm.queue;
+  await pausePoll();
+  const live = await freshRpm();
+  if (live !== 0) { out(live == null ? 'Neviem overiť, že motor stojí. Test nespustím.' : 'Motor beží. Vypni motor, nechaj zapnutý kľúč a skús znova.', 'warn'); act.running = false; actRender(); resumePoll(); return; }
   addLog('i', 'Test akčného člena: ' + t.label);
   out('Test beží… ' + (t.hint || ''), 'warn');
   const t0 = Date.now();
@@ -992,7 +1174,7 @@ async function actRun(t) {
   out(res.result === 'finished' ? `Hotovo: ${res.text}` : res.result === 'stopped' ? 'Test zastavený.' : `Nepodarilo sa: ${res.text}`,
     res.result === 'finished' && res.code === 0 ? '' : res.result === 'stopped' ? '' : 'bad');
   act.running = false; actRender();
-  state.running = true; pollLoop();
+  resumePoll();
 }
 $('#actStop').onclick = () => { act.stop = true; };
 actRender();
@@ -1003,6 +1185,7 @@ function showTab(id) {
   const navId = ['tab-exp', 'tab-log', 'tab-clim'].includes(id) ? 'tab-more' : id;
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === navId));
   document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
+  if (id === 'tab-more') renderBackup();
   if (id === 'tab-log') addLog('i', 'zobrazenie denníka');
   window.scrollTo(0, 0);
 }
@@ -1024,6 +1207,10 @@ $('#btnClimMark').onclick = () => clim.on ? climMark('manual') : flash('Sledovan
 $('#btnClimCsv').onclick = climCsv;
 $('#btnClimScan').onclick = climScan;
 showRecBak();
+$('#btnBak').onclick = backupSave;
+$('#btnBakLoad').onclick = () => $('#bakFile').click();
+$('#bakFile').onchange = e => { const f = e.target.files[0]; if (f) backupLoad(f); e.target.value = ''; };
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 $('#ecuName').textContent = ECU.name;
 if (!elm.supported) showNoBt();
 render();
