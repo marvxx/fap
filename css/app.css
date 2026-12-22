@@ -125,7 +125,10 @@ input.short { flex: 1; min-width: 0; width: auto; font-size: 16px; }
 .svcform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .svcform label { font-size: 12px; color: var(--mut); min-width: 0; } .svcform input { font-size: 16px; min-width: 0; }
 details > summary { padding: 4px 0; }
 .flash.sum { cursor: pointer; background: #14241d; color: #a9e3c8; }
-#drive { display: flex; flex-direction: column; min-height: 300px; height: calc(100vh - 270px); height: calc(100dvh - 270px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); margin-top: 8px; border-radius: 16px; user-select: none; -webkit-user-select: none; }
+/* záložka Jazda vyplní presne zvyšok obrazovky, nech je nad ňou koľkokoľvek pásikov */
+body:has(#tab-drive:not([hidden])) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+body:has(#tab-drive:not([hidden])) main, #tab-drive:not([hidden]) { flex: 1; display: flex; flex-direction: column; }
+#drive { display: flex; flex-direction: column; flex: 1; min-height: 300px; margin-top: 8px; border-radius: 16px; user-select: none; -webkit-user-select: none; }
 #drive.bad, #drive.regen { padding: 8px; }
 #drive.full { position: fixed; inset: 0; z-index: 90; height: auto; min-height: 0; margin: 0; border-radius: 0; background: #000; padding: calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); }
 #drive.bad, #drive.bad.full { background: #8f1010; } #drive.regen, #drive.regen.full { background: #4a2f00; }
@@ -148,4 +151,3 @@ details > summary { padding: 4px 0; }
 #dPickList button { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 48px; text-align: left; background: none; border: 0; border-bottom: 1px solid #262a31; border-radius: 0; padding: 6px 2px; font-size: 16px; }
 #dPickList button.on { color: var(--acc); } #dPickList small { display: block; color: var(--mut); font-size: 12px; font-weight: 400; } #dPickList em { font-style: normal; color: var(--mut); white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 350px) { nav button { font-size: 11.5px; } nav button.gear { flex-basis: 36px; } }
-#drive + p { margin: 12px 0 0; }
