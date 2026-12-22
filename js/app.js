@@ -89,7 +89,7 @@ async function connectNow(demo, dev) {
     if (state.userStop) { elm.disconnect(); return; }
     if (!elm.demo && elm.device && elm.device.gatt && !elm.device.gatt.connected) throw new Error('spojenie sa prerušilo počas nastavovania');
     state.linkUp = true;
-    toggleButtons(true);
+    toggleButtons(true); svcNudge();
     resumePoll();
   } catch (e) {
     addLog('i', 'Chyba: ' + e.message);
@@ -106,7 +106,7 @@ function stop() {
 }
 // Ukážka beží s prázdnou históriou v pamäti; uložené údaje sa jej netýkajú.
 function demoReset() {
-  autoStop(); state.values = {}; state.raw = {}; state.rawAt = {}; faults = []; dtcKnown = null; hist = []; longH = []; regens = []; trips = []; starts = [];
+  autoStop(); state.values = {}; state.raw = {}; state.rawAt = {}; faults = []; dtcKnown = null; hist = []; longH = []; regens = []; trips = []; starts = []; svc = { odo: { km: 200000, f: null }, items: SVC_DEF.map(x => ({ ...x })), log: [] };
   curRegen = null; bucket = null; trip = null; tripOff = 0;
 }
 // Pozastavenie bežného čítania pre test/sken. Vždy beží najviac jedna slučka.
@@ -378,7 +378,7 @@ function render() {
     $('#regenTxt').className = 'regen ' + (rOn ? 'bad' : '');
   } else { $('#regenTxt').textContent = 'čakám na dáta'; $('#regenTxt').className = 'regen'; }
   const [rt] = regenText(); $('#regenNext').textContent = regenNext(v); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
-  renderChart(); renderRegens(); renderNight(); renderHealth(); renderTrips(); renderStarts(); renderFaults();
+  renderChart(); renderRegens(); renderNight(); renderHealth(); renderTrips(); renderStarts(); renderFaults(); renderExtras();
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
@@ -789,8 +789,8 @@ function trackKm(v, now) {
   const d = v.speed != null && odo.t ? v.speed * Math.min(5000, now - odo.t) / 3.6e6 : 0;
   odo.t = now; if (trip && d) trip.dist = (trip.dist || 0) + d;
   if (v.fapKm == null) return;
-  if (v.fapKm !== odo.base) { odo.base = v.fapKm; odo.add = 0; } else odo.add = Math.min(7.9, odo.add + d);
-  v.kmFine = odo.base + odo.add;
+  if (v.fapKm !== odo.base) { odo.base = v.fapKm; odo.add = 0; if (!elm.demo) try { localStorage.setItem('fapLastKm', v.fapKm); } catch {} } else odo.add = Math.min(7.9, odo.add + d);
+  v.kmFine = odo.base + odo.add; odoLink();
 }
 function trackRegen() {
   const v = state.values, now = Date.now();
@@ -1004,8 +1004,8 @@ function renderStarts() {
 const BAK_TAG = 'fap-monitor-zaloha';
 async function backupSave() {
   if (elm.demo) return flash('V ukážke sa nezálohuje.');
-  const data = { long: longH, regens, trips, starts, faults, regenAt: +localStorage.getItem('fapRegenAt') || null };
-  if (!longH.length && !regens.length && !trips.length && !starts.length && !faults.length) return flash('Zatiaľ nie je čo zálohovať.');
+  const data = { long: longH, regens, trips, starts, faults, service: svc, fuelK, regenAt: +localStorage.getItem('fapRegenAt') || null };
+  if (!longH.length && !regens.length && !trips.length && !starts.length && !faults.length && !svc.odo && !svc.log.length && !svc.items.some(i => i.lastT || i.lastKm != null)) return flash('Zatiaľ nie je čo zálohovať.');
   if (await shareFile('fap-zaloha-' + stamp() + '.txt', JSON.stringify({ app: BAK_TAG, v: 1, created: Date.now(), data }), 'text/plain')) { localStorage.setItem('fapBakAt', Date.now()); renderBackup(); }
 }
 // Súbor zvonka: prevezmú sa len známe polia správneho typu.
@@ -1017,11 +1017,13 @@ function backupClean(d) {
     long: list(d.long).filter(h => Array.isArray(h) && h.length === 7 && num(h[0]) && num(h[2]) != null && num(h[3]) != null).map(h => h.map(num)),
     regens: list(d.regens).map(r => flags(r, pick(r, ['start', 'end', 'km0', 'km1', 'soot0', 'soot1', 'tMax', 'dpMax', 'prevKm', 'avgKm', 'atKm', 'found']), ['partial', 'cut', 'offline', 'intr']))
       .filter(r => r.offline ? r.atKm != null && r.found : r.start && r.end && r.tMax != null && r.dpMax != null),
-    trips: list(d.trips).map(t => { const r = pick(t, ['start', 'last', 'upd', 'km0', 'km1', 'dist', 'regen']); r.mx = pick(t.mx || {}, ['cool', 'oil', 'fap', 'speed', 'batt']); r.it = {};
+    trips: list(d.trips).map(t => { const r = pick(t, ['start', 'last', 'upd', 'km0', 'km1', 'dist', 'regen', 'fuel', 'c0', 'w60']);
+      r.tr = {}; for (const m of TREND) { const a = t.tr && t.tr[m.id]; if (Array.isArray(a) && num(a[0]) != null && num(a[1]) > 0) r.tr[m.id] = [a[0], a[1]]; } r.mx = pick(t.mx || {}, ['cool', 'oil', 'fap', 'speed', 'batt']); r.it = {};
       for (const h of HEALTH) { const i = t.it && t.it[h.id]; if (i) r.it[h.id] = { w: num(i.w) || 0, b: num(i.b) || 0, worst: i.worst === 'bad' ? 'bad' : 'warn', val: String(i.val || '').slice(0, 80), note: String(i.note || '').slice(0, 120) }; }
       return r; }).filter(t => t.start && t.last),
     starts: list(d.starts).map(x => Object.assign({ cool: null }, pick(x, ['t', 'rest', 'min', 'chg', 'cool']))).filter(x => x.t && x.rest != null && x.min != null && x.chg != null),
     faults: list(d.faults).filter(f => num(f.t) && /^[0-9A-F]{4}$/.test(f.raw) && /^[PCBU][0-9A-F]{4}$/.test(f.code)).map(f => ({ t: f.t, raw: f.raw, code: f.code, old: !!f.old, snap: pick(f.snap || {}, Object.keys(SNAP)) })),
+    service: svcClean(d.service), fuelK: num(d.fuelK) > 0.7 && d.fuelK < 1.4 ? d.fuelK : null,
     regenAt: num(d.regenAt),
   };
 }
@@ -1036,9 +1038,10 @@ async function backupLoad(file) {
   const nl = join(longH, d.long, h => h[0]).reverse(), nr = join(regens, d.regens, r => r.start || r.found), nt = join(trips, d.trips, t => t.start), ns = join(starts, d.starts, x => x.t);
   const nfm = new Map(); for (const f of d.faults.concat(faults)) nfm.set(f.t + f.raw, f); const nf = [...nfm.values()].sort((a, b) => b.t - a.t);
   const old = [longH, regens, trips, starts, faults], added = [nl, nr, nt, ns, nf].map((x, i) => x.length - old[i].length);
-  const ok = store('fapLong', nl) && store('fapRegens', nr) && store('fapTrips', nt) && store('fapStarts', ns) && store('fapFaults', nf);
-  if (!ok) { [['fapLong', longH], ['fapRegens', regens], ['fapTrips', trips], ['fapStarts', starts], ['fapFaults', faults]].forEach(([k, x]) => store(k, x)); return out('Obnova sa nezmestila do úložiska telefónu. Pôvodná história ostala.'); }
-  longH = nl; regens = nr; trips = nt; starts = ns; faults = nf;
+  const ok = store('fapLong', nl) && store('fapRegens', nr) && store('fapTrips', nt) && store('fapStarts', ns) && store('fapFaults', nf) && store('fapService', svcMerge(svc, d.service));
+  if (!ok) { [['fapLong', longH], ['fapRegens', regens], ['fapTrips', trips], ['fapStarts', starts], ['fapFaults', faults], ['fapService', svc]].forEach(([k, x]) => store(k, x)); return out('Obnova sa nezmestila do úložiska telefónu. Pôvodná história ostala.'); }
+  longH = nl; regens = nr; trips = nt; starts = ns; faults = nf; svc = svcMerge(svc, d.service);
+  if (d.fuelK && fuelK === 1) { fuelK = d.fuelK; localStorage.setItem('fapFuelK', fuelK); }
   if (d.regenAt && !localStorage.getItem('fapRegenAt')) localStorage.setItem('fapRegenAt', d.regenAt);
   out(`Obnovené ✓ Pridané: ${added[2]} jázd, ${added[1]} regenerácií, ${added[3]} štartov, ${added[4]} chýb, ${added[0]} minút grafu.`);
   render(); renderBackup();
@@ -1127,7 +1130,8 @@ function endTrip() {
 function trackTrip(v) {
   const now = Date.now(), run = v.rpm > 500;
   if (!trip) { if (!run) return; trip = { start: now, last: now, upd: now, km0: v.fapKm, km1: v.fapKm, it: {}, mx: {}, regen: 0, demo: elm.demo }; }
-  const dt = Math.min(10000, now - trip.upd); trip.upd = now;
+  const gap = now - trip.upd, dt = Math.min(10000, gap); trip.upd = now;
+  if (run) extraTrip(trip, v, now, gap);
   if (run) { trip.last = now; tripOff = 0; } else { tripOff += dt; if (tripOff > 60000) return endTrip(); }
   if (v.fapKm != null) { if (trip.km0 == null) trip.km0 = v.fapKm; trip.km1 = v.fapKm; }
   if (v.regenOn === 1) trip.regen = 1;
@@ -1156,7 +1160,8 @@ function renderTrips() {
     const head = `${t.live ? '▶ práve teraz · ' : ''}${d.toLocaleDateString('sk-SK')} ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })} · ${km}${dur(t.last - t.start)}${t.regen ? ' · 🔥 regenerácia' : ''}`;
     const body = iss.length ? iss.map(x => `<div class="ti ${x.it.b >= 10000 ? 'bad' : 'warn'}">⚠ <b>${x.h.short}</b> ${dur(x.it.b + x.it.w) === '0 min' ? '< 1 min' : dur(x.it.b + x.it.w)} · najhoršie ${esc(x.it.val)}${x.it.note ? ' (' + esc(x.it.note) + ')' : ''}</div>`).join('') : '<div class="ti ok">✓ bez problémov</div>';
     const m = t.mx, f = (x, u) => x == null ? '–' : Math.round(x) + u;
-    const stats = `kvapalina max ${f(m.cool, ' °C')} · olej max ${f(m.oil, ' °C')} · FAP max ${f(m.fap, ' °C')} · nabíjanie min ${m.batt == null ? '–' : m.batt.toFixed(1) + ' V'}`;
+    const l1 = l100(t.fuel, t.dist);
+    const stats = `${l1 != null ? sk(l1) + ' l/100 km · ' : ''}kvapalina max ${f(m.cool, ' °C')} · olej max ${f(m.oil, ' °C')} · FAP max ${f(m.fap, ' °C')} · nabíjanie min ${m.batt == null ? '–' : m.batt.toFixed(1) + ' V'}`;
     return `<div class="trip ${st}"><b>${head}</b>${body}<small>${stats}</small></div>`;
   }).join('');
 }
@@ -1328,10 +1333,11 @@ actRender();
 // ---------- UI ----------
 // Prieskum a Denník sú v ponuke ⚙ (záložka tab-more) – ⚙ ostáva zvýraznené
 function showTab(id) {
-  const navId = ['tab-exp', 'tab-log', 'tab-clim'].includes(id) ? 'tab-more' : id;
+  const navId = ['tab-exp', 'tab-log', 'tab-clim', 'tab-svc'].includes(id) ? 'tab-more' : id;
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === navId));
   document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== id);
   if (id === 'tab-more') renderBackup();
+  if (id === 'tab-svc') renderService();
   if (id === 'tab-log') addLog('i', 'zobrazenie denníka');
   window.scrollTo(0, 0);
 }
@@ -1353,6 +1359,7 @@ $('#btnClimMark').onclick = () => clim.on ? climMark('manual') : flash('Sledovan
 $('#btnClimCsv').onclick = climCsv;
 $('#btnClimScan').onclick = climScan;
 showRecBak();
+extrasInit();
 $('#btnBak').onclick = backupSave;
 setSound(snd.on);
 $('#btnSound').onclick = () => { setSound(!snd.on); soundUnlock(); };

@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=42">
+<link rel="stylesheet" href="css/app.css?v=43">
 </head>
 <body>
 <header>
@@ -145,6 +145,11 @@
       <p class="muted small">Hranice sú orientačné pre 2.0 HDi. Zobrazuje sa <b>skutočná / požadovaná</b> hodnota. Šedé = práve sa nehodnotí (napr. treba pridať plyn alebo zahriať motor). Jednorazový výkyv nevadí, dôležité je, či sa odchýlka drží.</p>
     </div>
     <div class="card">
+      <h3>Porovnanie s minulosťou</h3>
+      <div id="trendList"></div>
+      <p class="muted small">Posledných 5 jázd oproti jazdám predtým, vždy len za podobných podmienok (napr. teplý motor). Porovnáva sa tvoje auto samo so sebou.</p>
+    </div>
+    <div class="card">
       <h3>Test štartu (batéria)</h3>
       <div id="startList"></div>
       <p class="muted small">Zapisuje sa sám, ak je appka pripojená už pred štartom (kľúč zapnutý). Pod 9,6 V je štart na hranici, pod 9 V slabý. Hranice sú orientačné, v mraze je pokles väčší. Skutočné minimum môže byť o niečo nižšie.</p>
@@ -157,6 +162,8 @@
   </section>
 
   <section id="tab-eng" hidden>
+    <div class="card"><h3>Spotreba</h3><div id="fuelBox" class="tri"></div><p id="fuelNote" class="muted small"></p>
+      <details><summary class="small">Spresniť podľa tankovania</summary><p class="muted small">Zadaj skutočnú spotrebu za približne rovnaké obdobie (litre z plnej do plnej ÷ km × 100). Prázdne pole opravu zruší.</p><div class="btns"><input id="fuelReal" inputmode="decimal" placeholder="napr. 6,8" class="short"><button id="btnFuelFix">Použiť</button></div></details></div>
     <div class="card"><h3>Motor</h3><div id="list-eng" class="list"></div></div>
     <div class="card"><h3>Ostatné</h3><div id="list-oth" class="list"></div></div>
     <div class="card">
@@ -190,6 +197,8 @@
   <section id="tab-more" hidden>
     <div class="card">
       <h3>Nástroje</h3>
+      <button class="menuitem" data-go="tab-svc"><b>🔧 Servisná knižka</b><small>olej, filtre, rozvody – čo sa kedy robilo a kedy je ďalší termín</small></button>
+      <button class="menuitem" id="btnReport"><b>📄 Správa pre mechanika</b><small>chyby, stav motora a filtra, štarty a servis v jednom súbore</small></button>
       <button class="menuitem" data-go="tab-exp"><b>🔍 Prieskum</b><small>skenovanie blokov, sledovanie bajtov, nahrávanie záznamu, štandardné OBD2</small></button>
       <button class="menuitem" data-go="tab-clim"><b>❄ Klimatizácia</b><small>sledovanie výparníka a tlaku chladiva – prečo sa klíma vypína</small></button>
       <button class="menuitem" id="btnPickAll"><b>🔌 Vybrať iný adaptér</b><small>zobrazí všetky Bluetooth zariadenia (keď tvoj adaptér nie je v zozname)</small></button>
@@ -208,6 +217,19 @@
       <p id="bakOut" class="small"></p>
       <p class="muted small">História je len v tomto telefóne. Obnova pridá chýbajúce záznamy, nič neprepíše.</p>
     </div>
+  </section>
+
+  <section id="tab-svc" hidden>
+    <button class="back" data-go="tab-more">‹ Nástroje</button>
+    <div class="card">
+      <h3>Servisná knižka</h3>
+      <p id="svcOdo" class="small"></p>
+      <div class="btns"><input id="odoIn" inputmode="numeric" placeholder="stav tachometra, km" class="short"><button id="btnOdo">Uložiť km</button></div>
+      <div id="svcList"></div>
+      <p class="muted small">Intervaly sú orientačné, nastav si ich podľa servisnej knižky auta. Ťuknutím na položku ju upravíš.</p>
+      <div class="btns"><input id="svcNew" placeholder="vlastná položka" class="short"><button id="btnSvcAdd">Pridať</button></div>
+    </div>
+    <div class="card"><h3>Urobené</h3><div id="svcLog" class="list"></div></div>
   </section>
 
   <section id="tab-exp" hidden>
@@ -267,9 +289,10 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=42"></script>
-<script src="js/ecu.js?v=42"></script>
-<script src="js/elm.js?v=42"></script>
-<script src="js/app.js?v=42"></script>
+<script src="js/dtc.js?v=43"></script>
+<script src="js/ecu.js?v=43"></script>
+<script src="js/elm.js?v=43"></script>
+<script src="js/extras.js?v=43"></script>
+<script src="js/app.js?v=43"></script>
 </body>
 </html>

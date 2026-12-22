@@ -119,3 +119,8 @@ nav button.gear { flex: 0 0 48px; font-size: 21px; line-height: 1; }
 
 .startworse { color: var(--warn); }
 .flash.alert { cursor: pointer; background: #4a1a1a; color: #ffd9d9; }
+.tri { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .tri b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+input.short { flex: 1; min-width: 0; width: auto; font-size: 16px; }
+.svc > summary { list-style: none; cursor: pointer; } .svc > summary::-webkit-details-marker { display: none; }
+.svcform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .svcform label { font-size: 12px; color: var(--mut); min-width: 0; } .svcform input { font-size: 16px; min-width: 0; }
+details > summary { padding: 4px 0; }

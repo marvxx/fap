@@ -142,7 +142,7 @@ function demoBuild(cmd) {
   // index v "LL61CBdd..." -> bajt dát: (index-6)/2
   const at = idx => (idx - 6) / 2;
   if (cmd === '21FE') return frame('FE', 24, put => put(0, '0101'));
-  if (cmd === '21C9') return frame('C9', 36, put => { put(at(26), hx(900, 2)); put(at(30), hx(880 + 20 * Math.sin(s), 2)); put(at(62), hx(85, 1)); put(at(74), hx(46, 2)); put(at(78), hx(44, 2)); put(at(82), hx(45, 2)); put(at(6), hx(rpm, 2)); put(at(10), hx(speed, 1)); put(at(12), hx(25 + 15 * Math.sin(s / 3), 1)); put(at(70), hx(45 + 10 * Math.sin(s), 2)); });
+  if (cmd === '21C9') return frame('C9', 36, put => { put(at(26), hx(900, 2)); put(at(34), hx(140 + 40 * Math.sin(s / 7), 2)); put(at(30), hx(880 + 20 * Math.sin(s), 2)); put(at(62), hx(85, 1)); put(at(74), hx(46, 2)); put(at(78), hx(44, 2)); put(at(82), hx(45, 2)); put(at(6), hx(rpm, 2)); put(at(10), hx(speed, 1)); put(at(12), hx(25 + 15 * Math.sin(s / 3), 1)); put(at(70), hx(45 + 10 * Math.sin(s), 2)); });
   if (cmd === '21CA') return frame('CA', 44, put => { put(at(18), hx(1000 + rpm * 0.45 + 60, 2)); put(at(78), hx(500, 2)); put(at(82), hx(470, 2)); put(at(22), hx(1000 + rpm * 0.45, 2)); put(at(26), hx(985, 2)); put(at(46), hx(30, 1)); put(at(48), hx(28, 1)); });
   if (cmd === '21CB') {
     demoState.fapKm += 0.02; demoState.soot = Math.min(99, 38 + (demoState.fapKm - 8504) * 0.08);
