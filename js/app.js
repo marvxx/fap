@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const elm = new Elm(msg => addLog('i', msg));
-const state = { running: false, values: {}, raw: {}, lastSeen: 0, rec: [], recording: false, explore: null, ecuId: '' };
+const state = { running: false, values: {}, raw: {}, rawAt: {}, lastSeen: 0, rec: [], recording: false, explore: null, ecuId: '' };
 
 // ---------- denník komunikácie ----------
 const logLines = [];
@@ -20,12 +20,32 @@ async function cmd(c, timeout) {
   return r;
 }
 
+// ---------- zvukové upozornenia ----------
+// iPhone povolí zvuk až po ťuknutí do appky, preto sa zvukový výstup odomyká pri každom ťuknutí.
+const snd = { ctx: null, on: localStorage.getItem('fapSound') !== '0' };
+function soundUnlock() {
+  if (!snd.on) return;
+  try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; snd.ctx = snd.ctx || new A(); if (snd.ctx.state !== 'running') snd.ctx.resume().catch(() => {}); } catch {}
+}
+const TUNES = { start: [660, 880, 1100, 0, 660, 880, 1100], end: [1100, 880, 660], cut: [440, 0, 440, 0, 440], dtc: [990, 990, 0, 990, 990] };
+function beep(kind) {
+  if (!snd.on || !snd.ctx) return false;
+  const c = snd.ctx;
+  const play = () => TUNES[kind].forEach((f, i) => { if (!f) return;
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + 0.05 + i * 0.22;
+    o.frequency.value = f; o.type = 'square'; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.35, t + 0.02); g.gain.linearRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.2); });
+  try { if (c.state === 'running') play(); else c.resume().then(play).catch(() => {}); } catch { return false; }
+  return true;
+}
+function setSound(on) { snd.on = on; try { localStorage.setItem('fapSound', on ? '1' : '0'); } catch {} $('#btnSound').textContent = on ? '🔔 Zvuk: zapnutý' : '🔕 Zvuk: vypnutý'; }
+
 // ---------- pripojenie ----------
 function setStatus(txt, cls) { const s = $('#status'); s.textContent = txt; s.className = 'status ' + (cls || ''); }
 
 // ---------- automatické pripojenie ----------
 // Po otvorení appky a po výpadku (vypnuté zapaľovanie) sa skúša znova pripojiť k naposledy použitému adaptéru.
-const auto = { on: false, timer: null, busy: false };
+const auto = { on: false, timer: null, busy: false, tries: 0 };
 function autoStop() { auto.on = false; clearTimeout(auto.timer); }
 async function autoTry(first) {
   if (!auto.on || state.running || auto.busy) return;
@@ -35,12 +55,18 @@ async function autoTry(first) {
   setStatus('Hľadám adaptér ' + (dev.name || '') + '…', 'busy');
   try { await start(false, dev); } catch {}
   auto.busy = false;
-  if (state.linkUp) { autoStop(); return; } // hotovo – po ďalšom výpadku sa dá spustiť znova
-  if (auto.on) { setStatus('Adaptér nedostupný – skúšam znova (zapni zapaľovanie)', ''); auto.timer = setTimeout(() => autoTry(false), 5000); }
+  if (state.linkUp) { auto.tries = 0; autoStop(); return; } // hotovo – po ďalšom výpadku sa dá spustiť znova
+  if (auto.on) { setStatus('Adaptér nedostupný – skúšam znova (zapni zapaľovanie)', ''); toggleButtons(true); auto.timer = setTimeout(() => autoTry(false), ++auto.tries < 24 ? 5000 : 30000); } // po ~2 min zriedkavejšie, šetrí batériu auta
 }
 function autoStart() { if (auto.on || state.linkUp || state.userStop || elm.demo) return; auto.on = true; autoTry(true); }
 
 async function start(demo, dev) {
+  if (state.connecting) return; // naraz len jedno pripájanie
+  state.connecting = true;
+  try { await connectNow(demo, dev); } finally { state.connecting = false; }
+}
+async function connectNow(demo, dev) {
+  if (!dev) state.userStop = false; // ručné klepnutie na Pripojiť
   if (!demo && elm.demo) { location.reload(); return; }
   if (demo) demoReset();
   elm.demo = !!demo;
@@ -50,6 +76,7 @@ async function start(demo, dev) {
     if (!demo) {
       if (!elm.supported) { showNoBt(); setStatus('Bluetooth nie je dostupný', 'err'); return; }
       const name = await elm.connect(dev);
+      if (state.userStop) { elm.disconnect(); return; } // medzitým odpojené používateľom
       addLog('i', 'Pripojené: ' + name);
       elm.onDisconnect = () => {
         const was = state.linkUp; state.linkUp = false; state.running = false; toggleButtons(false);
@@ -58,8 +85,8 @@ async function start(demo, dev) {
         if (was && !state.userStop) { addLog('i', 'Spojenie stratené – automaticky sa pripojím znova'); setTimeout(autoStart, 2000); }
       };
     }
-    state.userStop = false;
     await initElm();
+    if (state.userStop) { elm.disconnect(); return; }
     if (!elm.demo && elm.device && elm.device.gatt && !elm.device.gatt.connected) throw new Error('spojenie sa prerušilo počas nastavovania');
     state.linkUp = true;
     toggleButtons(true);
@@ -67,17 +94,19 @@ async function start(demo, dev) {
   } catch (e) {
     addLog('i', 'Chyba: ' + e.message);
     setStatus(e.name === 'NotFoundError' ? 'Výber zrušený' : 'Chyba: ' + e.message, 'err');
+    // adaptér je vybraný, len auto ešte neodpovedá (vypnutý kľúč) – skúšaj ďalej sám
+    if (!dev && !demo && elm.device && e.name !== 'NotFoundError' && !state.userStop) { toggleButtons(true); setTimeout(autoStart, 4000); }
   }
 }
 
 function stop() {
-  autoStop(); state.userStop = true; state.linkUp = false; state.running = false;
+  autoStop(); auto.tries = 0; state.userStop = true; state.linkUp = false; state.running = false;
   if (elm.demo) { location.reload(); return; } // vymyslené dáta nesmú ostať v pamäti pri skutočnom aute
   elm.disconnect(); toggleButtons(false); dropLive(); render(); setStatus('Odpojené');
 }
 // Ukážka beží s prázdnou históriou v pamäti; uložené údaje sa jej netýkajú.
 function demoReset() {
-  autoStop(); state.values = {}; state.raw = {}; hist = []; longH = []; regens = []; trips = []; starts = [];
+  autoStop(); state.values = {}; state.raw = {}; state.rawAt = {}; faults = []; dtcKnown = null; hist = []; longH = []; regens = []; trips = []; starts = [];
   curRegen = null; bucket = null; trip = null; tripOff = 0;
 }
 // Pozastavenie bežného čítania pre test/sken. Vždy beží najviac jedna slučka.
@@ -89,15 +118,25 @@ function resumePoll() {
 }
 // Po strate spojenia zahodí okamžité hodnoty (otáčky, teploty…); pomalé údaje o filtri ostanú zobrazené.
 function dropLive() {
-  state.raw = {};
-  const keep = ECU.params.filter(p => p.g === 'fap' && !['fapTemp', 'dp', 'regenOn', 'equipOn'].includes(p.id)).map(p => p.id).concat('dtc');
-  for (const k of Object.keys(state.values)) if (!keep.includes(k)) delete state.values[k];
+  state.raw = {}; state.rawAt = {};
+  for (const k of Object.keys(state.values)) if (!SLOW.has(k)) delete state.values[k];
 }
+// Pomalé údaje o filtri – posledná známa hodnota má zmysel aj po výpadku. Ostatné sú okamžité.
+const SLOW = new Set(ECU.params.filter(p => p.g === 'fap' && !['fapTemp', 'dp', 'regenOn', 'equipOn'].includes(p.id)).map(p => p.id).concat('dtc'));
+const STALE_MS = 20000;
 // Otáčky načítané práve teraz (nie posledné známe). null = nepodarilo sa overiť. Volať len pri pozastavenom čítaní.
-async function freshRpm() {
+async function freshVal(id) {
   const r = normalizeResponse(await cmd(req('21C9'), 3000));
-  return r.ok && !r.negative ? decodeParam(ECU.params.find(p => p.id === 'rpm'), r.resp) : null;
+  return r.ok && !r.negative ? decodeParam(ECU.params.find(p => p.id === id), r.resp) : null;
 }
+const freshRpm = () => freshVal('rpm');
+// Zásahy do auta (test dielu, mazanie) len na overenej variante riadiacej jednotky. Volať pri pozastavenom čítaní.
+async function serviceOk() {
+  if (elm.demo) return true;
+  if (!state.cal) await checkCal({ payload: '' });
+  return !!(state.cal && state.cal.v2);
+}
+const NOT_V2 = 'Táto riadiaca jednotka nie je overená (DCM35v2). Z bezpečnostných dôvodov to nespustím.';
 
 function toggleButtons(on) {
   $('#btnConnect').hidden = on; $('#btnDemo').hidden = on; $('#btnStop').hidden = !on;
@@ -243,12 +282,13 @@ async function recover() {
 function onSample() { computeValues(); guessRegen(); trackRegen(); evalHealth(); render(); }
 async function readBlock(b) {
   const r = normalizeResponse(await cmd(req(b))); noteResult(r);
-  if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = Date.now(); if (b === '21CC') { computeValues(); trackStart(); } }
+  if (r.ok && !r.negative) { state.raw[b] = r.resp; state.lastSeen = state.rawAt[b] = Date.now(); if (b === '21CC') { computeValues(); trackStart(); } }
 }
 async function pollLoop() {
-  let n = 0, lastTester = Date.now();
+  let n = 0, lastTester = Date.now(), dtcAt = 0;
   while (state.running) {
     if (fails >= 6) { await recover(); onSample(); }
+    if (Date.now() - dtcAt > 20000 && fails < 3) { dtcAt = Date.now(); await dtcWatch(); if (!state.running) return; }
     if (state.session && Date.now() - lastTester > 2000) { await cmd('3E'); lastTester = Date.now(); }
     if (state.explore && state.explore.ids.length) { await exploreTick(); if (state.running) onSample(); continue; }
     if (clim.on) { await climTick(); continue; }
@@ -259,19 +299,21 @@ async function pollLoop() {
       await readBlock(b);
     }
     if (!state.running) return;
-    if (n % 20 === 0) {
-      const d = normalizeResponse(await cmd('17FF00'));
-      if (d.ok && d.payload.startsWith('57') && d.payload.length >= 4) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
-    }
     if (!state.running) return;
     onSample(); n++;
   }
 }
 
 function computeValues() {
+  const now = Date.now();
+  for (const b of Object.keys(state.raw)) if (now - (state.rawAt[b] || 0) > STALE_MS) { // blok prestal chodiť – staré číslo sa nesmie tváriť ako živé
+    delete state.raw[b]; addLog('i', b + ' neprichádza – hodnoty skryté');
+    for (const p of ECU.params) if (p.cmd === b && !SLOW.has(p.id)) delete state.values[p.id];
+  }
   for (const p of ECU.params) {
+    if (!state.raw[p.cmd]) continue;
     const v = decodeParam(p, state.raw[p.cmd]);
-    if (v !== null) state.values[p.id] = v;
+    if (v !== null) state.values[p.id] = v; else if (!SLOW.has(p.id)) delete state.values[p.id]; // FF = snímač bez platnej hodnoty
   }
 }
 
@@ -335,8 +377,8 @@ function render() {
     $('#regenTxt').textContent = rOn ? 'Beží – nevypínaj motor, jazdi plynule (ideálne 2000–3000 ot/min) kým neskončí.' + (v.equipOn ? ' Motor si zapol spotrebiče na zaťaženie.' : '') : 'Nebeží.';
     $('#regenTxt').className = 'regen ' + (rOn ? 'bad' : '');
   } else { $('#regenTxt').textContent = 'čakám na dáta'; $('#regenTxt').className = 'regen'; }
-  const [rt] = regenText(); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
-  renderChart(); renderRegens(); renderNight(); renderHealth(); renderTrips(); renderStarts();
+  const [rt] = regenText(); $('#regenNext').textContent = regenNext(v); $('#regenEgr').textContent = 'Kontrola cez EGR: ' + rt;
+  renderChart(); renderRegens(); renderNight(); renderHealth(); renderTrips(); renderStarts(); renderFaults();
   $('#seen').textContent = state.lastSeen ? 'aktualizované ' + new Date(state.lastSeen).toLocaleTimeString('sk-SK') : '';
 }
 
@@ -421,7 +463,7 @@ async function exploreTick() {
   let r = normalizeResponse(await cmd(req(c))); noteResult(r);
   if (r.ok && r.negative && req(c) !== c) { const r2 = normalizeResponse(await cmd(c)); if (r2.ok && !r2.negative) { REQ_PLAIN.add(c); r = r2; } }
   if (!r.ok || r.negative) return;
-  state.lastSeen = Date.now(); if (ECU.blocks.includes(c)) state.raw[c] = r.resp;
+  state.lastSeen = Date.now(); if (ECU.blocks.includes(c)) { state.raw[c] = r.resp; state.rawAt[c] = Date.now(); }
   const bytes = r.payload.substring(4).match(/../g) || [];
   ex.base[c] ??= bytes; ex.min[c] ??= bytes.map(b => parseInt(b, 16)); ex.max[c] ??= bytes.map(b => parseInt(b, 16));
   bytes.forEach((b, i) => { const n = parseInt(b, 16); ex.min[c][i] = Math.min(ex.min[c][i] ?? n, n); ex.max[c][i] = Math.max(ex.max[c][i] ?? n, n); });
@@ -617,11 +659,18 @@ async function climScan() {
   if (clim.on) return flash('Najprv zastav sledovanie klímy.');
   const out = $('#climScanOut'); out.textContent = 'Hľadám… (asi 1 minúta)';
   await pausePoll();
+  const standing = async () => await freshVal('speed') === 0;
+  if (!await standing()) { out.textContent = 'Spusti to, len keď auto stojí (rýchlosť 0) – hľadanie oslovuje aj brzdy a riadenie.'; resumePoll(); return; }
   const lines = [], good = r => r && !/NO ?DATA|STOPPED|\?|ERROR|^\s*$/i.test(r);
   const q = async c => (await cmd(c, 900)).replace(/[\r\n>]+/g, ' ').trim();
   try {
     await cmd('ATH1');
+    let moved = false;
     for (const [h, rx] of CLIM_CANDS) for (const v of ['ATV1', 'ATV0']) {
+      if (moved) break;
+      await cmd('ATH0'); await climHeader(ECU.header, ECU.response, state.engV || 'ATV0');
+      if (!await standing()) { moved = true; lines.push('Prerušené – auto sa pohlo alebo motor neodpovedá.'); break; }
+      await cmd('ATH1');
       await climHeader(h, rx, v);
       let r = await q('2180'), how = '2180';
       if (!good(r)) { await q('81'); await q('1003'); r = await q('2180'); how = '81+1003+2180'; }
@@ -641,28 +690,62 @@ async function climScan() {
 }
 
 // ---------- záznam a export ----------
-function toggleRec() {
-  state.recording = !state.recording;
-  if (state.recording) { state.rec = []; state.recStart = Date.now(); }
-  $('#btnRec').textContent = state.recording ? '■ Zastaviť záznam (' + 0 + ')' : '● Nahrávať záznam';
-  $('#btnRec').classList.toggle('rec', state.recording);
-  if (!state.recording && state.rec.length) { exportRec(state.rec); try { localStorage.removeItem('fapRecBak'); } catch {} showRecBak(); }
+// Záloha rozbehnutého záznamu ide do IndexedDB (localStorage má len ~5 MB spoločných pre všetky appky na adrese).
+// Každých 20 s sa pripíše len to nové. s = začiatok záznamu, aby sa staré prerušené záznamy nemiešali s novým.
+const recDb = {
+  open() {
+    return this.p = this.p || new Promise((ok, no) => {
+      const q = indexedDB.open('fap-monitor', 1);
+      q.onupgradeneeded = () => q.result.createObjectStore('rec', { autoIncrement: true });
+      q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+    }).catch(e => { this.p = null; throw e; });
+  },
+  async run(mode, f) {
+    const t = (await this.open()).transaction('rec', mode), r = f(t.objectStore('rec'));
+    return new Promise((ok, no) => { t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error || new Error('zápis zlyhal')); });
+  },
+  add(s, rows) { return this.run('readwrite', o => o.add({ s, rows })); },
+  all() { return this.run('readonly', o => o.getAll()); },
+  // zmaže len záznamy, ktoré vyhovujú (nikdy nie práve bežiaci)
+  drop(test) { return this.run('readwrite', o => { const q = o.openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return; if (test(c.value.s)) c.delete(); c.continue(); }; }); },
+};
+const recState = { saved: 0, busy: null };
+async function recFlush() {
+  if (!state.recording || elm.demo || recState.busy) return recState.busy;
+  const n = state.rec.length, from = recState.saved, s = state.recStart; if (n === from) return;
+  recState.busy = recDb.add(s, state.rec.slice(from, n)).then(() => { if (state.recStart === s) recState.saved = n; $('#storeBar').hidden = true; })
+    .catch(e => { addLog('i', 'Záloha záznamu zlyhala: ' + e.message); $('#storeBar').hidden = false; }).then(() => { recState.busy = null; });
+  return recState.busy;
 }
-setInterval(() => { if (state.recording) $('#btnRec').textContent = '■ Zastaviť záznam (' + state.rec.length + ')'; }, 1000);
-// záloha rozbehnutého záznamu – ak sa stránka zavrie/obnoví, dá sa uložiť neskôr
-setInterval(() => {
-  if (!state.recording || !state.rec.length || elm.demo) return;
-  store('fapRecBak', state.rec);
-}, 20000);
-function showRecBak() {
-  let n = 0; try { n = (JSON.parse(localStorage.getItem('fapRecBak') || '[]')).length; } catch {}
-  const b = $('#btnRecBak'); if (!b) return;
-  b.hidden = !n || state.recording; b.textContent = '💾 Uložiť prerušený záznam (' + n + ')';
+async function toggleRec() {
+  if (!state.recording) { state.rec = []; state.recStart = Date.now(); recState.saved = 0; state.recording = true; recLabel(); showRecBak(); return; }
+  recFlush(); // záloha ostane, kým sa súbor naozaj neuloží
+  state.recording = false; recLabel();
+  const s = state.recStart;
+  const done = !state.rec.length || await exportRec(state.rec);
+  await recState.busy;
+  if (done) await recDb.drop(x => x === s).catch(() => {});
+  await showRecBak();
 }
-function recBak() {
-  let rec = []; try { rec = JSON.parse(localStorage.getItem('fapRecBak') || '[]'); } catch {}
-  if (rec.length) exportRec(rec);
-  try { localStorage.removeItem('fapRecBak'); } catch {} showRecBak();
+function recLabel() { $('#btnRec').textContent = state.recording ? '■ Zastaviť záznam (' + state.rec.length + ')' : '● Nahrávať záznam'; $('#btnRec').classList.toggle('rec', state.recording); }
+setInterval(() => { if (state.recording) recLabel(); }, 1000);
+setInterval(recFlush, 20000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') recFlush(); });
+let recLeft = [], recLeftS = new Set(), recSeq = 0; // pripravené vopred – iPhone otvorí zdieľanie len hneď po ťuknutí
+async function showRecBak() {
+  const b = $('#btnRecBak'), seq = ++recSeq, ss = new Set(); if (!b) return;
+  let rows = []; try { rows = JSON.parse(localStorage.getItem('fapRecBak') || '[]'); } catch {} // záloha zo starších verzií
+  try { for (const x of await recDb.all()) if (!(state.recording && x.s === state.recStart)) { ss.add(x.s); rows = rows.concat(x.rows); } } catch {}
+  if (seq !== recSeq) return; // medzitým prebehlo novšie načítanie
+  recLeftS = ss; recLeft = rows.sort((a, b) => a[0] - b[0]);
+  b.hidden = !recLeft.length || state.recording; b.textContent = '💾 Uložiť prerušený záznam (' + recLeft.length + ')';
+}
+async function recBak() {
+  const ss = recLeftS; // zmaže sa len to, čo je naozaj v uloženom súbore
+  if (!recLeft.length || !await exportRec(recLeft)) return; // zrušené zdieľanie = záloha ostáva
+  try { localStorage.removeItem('fapRecBak'); } catch {}
+  await recDb.drop(s => ss.has(s)).catch(() => {});
+  await showRecBak();
 }
 
 function stamp() { return new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'); }
@@ -676,7 +759,7 @@ async function shareFile(name, text, type) {
 function exportRec(rec) {
   const csv = 'cas;prikaz;odpoved\n' + rec.map(r => `${new Date(r[0]).toISOString()};${r[1]};${r[2]}`).join('\n')
     + '\n\n# DENNIK\n' + logLines.map(l => '# ' + l).join('\n');
-  shareFile('fap-zaznam-' + stamp() + '.csv', csv, 'text/csv');
+  return shareFile('fap-zaznam-' + stamp() + '.csv', csv, 'text/csv');
 }
 function exportLog() {
   const head = ['FAP Monitor – denník', 'čas: ' + new Date().toISOString(), 'ECU ID: ' + ($('#ecuId').textContent || '–'),
@@ -696,6 +779,8 @@ function store(key, val) {
 }
 const HIST_MS = 60 * 60 * 1000;
 let hist = []; try { hist = JSON.parse(localStorage.getItem('fapHist') || '[]').filter(h => Date.now() - h[0] < HIST_MS); } catch {}
+let faults = []; try { faults = JSON.parse(localStorage.getItem('fapFaults') || '[]'); } catch {}
+let dtcKnown = null; try { dtcKnown = JSON.parse(localStorage.getItem('fapDtcKnown') || 'null'); } catch {}
 let regens = []; try { regens = JSON.parse(localStorage.getItem('fapRegens') || '[]'); } catch {}
 let curRegen = null, lastHist = 0, lastSave = 0;
 // Počítadlo km s FAP skáče po 8 km – medzi skokmi ho spresní rýchlosť. Zároveň ráta vzdialenosť jazdy.
@@ -714,9 +799,11 @@ function trackRegen() {
   trackSample(v, now, save);
   if (v.regenOn == null) return;
   if (curRegen && v.regenOn === 1 && now - curRegen.end > 10 * 60000) closeRegen(save, true); // nová, stará ostala neukončená
-  if (v.regenOn === 1 && !curRegen) {
+  // motor zhasol počas regenerácie = prerušená (keď je motor vypnutý, novú nezačíname)
+  if (curRegen && v.rpm != null && v.rpm < 300) { curRegen.intr = true; return closeRegen(save, false); }
+  if (v.regenOn === 1 && !curRegen && !(v.rpm < 500)) {
     curRegen = { start: now, end: now, km0: v.fapKm, km1: v.fapKm, soot0: v.sootG, soot1: v.sootG, tMax: v.fapTemp || 0, dpMax: v.dp || 0, partial: !hist.length || (hist[hist.length - 1] && hist[hist.length - 1][3] === 1) };
-    addLog('i', 'Regenerácia začala');
+    addLog('i', 'Regenerácia začala'); beep('start');
   }
   if (curRegen) {
     const cut = now - curRegen.end > 60000; // výpadok alebo vypnutý motor – koniec sme nevideli
@@ -730,9 +817,11 @@ function trackRegen() {
 }
 function closeRegen(save, cut) {
   if (cut) curRegen.cut = true;
+  const intr = curRegen.intr;
   regens.unshift(curRegen); regens = regens.slice(0, 200); curRegen = null;
   if (save) { store('fapRegens', regens); localStorage.removeItem('fapCurRegen'); }
-  addLog('i', cut ? 'Regenerácia – koniec nezachytený' : 'Regenerácia skončila');
+  addLog('i', cut ? 'Regenerácia – koniec nezachytený' : intr ? 'Regenerácia prerušená vypnutím motora' : 'Regenerácia skončila');
+  if (!cut) beep(intr ? 'cut' : 'end');
 }
 // Dlhodobá história: 1 záznam za minútu jazdy [čas, km s FAP, teplota priemer, teplota max, ΔP priemer, sadze, regen]
 let longH = []; try { longH = JSON.parse(localStorage.getItem('fapLong') || '[]'); } catch {}
@@ -779,7 +868,7 @@ function trackSample(v, now, save) {
   while (hist.length && now - hist[0][0] > HIST_MS) hist.shift();
   if (save && now - lastSave > 60000) { lastSave = now; store('fapHist', hist); }
 }
-try { const c = JSON.parse(localStorage.getItem('fapCurRegen') || 'null'); if (c && Date.now() - c.end < 10 * 60000) curRegen = c; } catch {}
+try { const c = JSON.parse(localStorage.getItem('fapCurRegen') || 'null'); if (c && c.start) { if (Date.now() - c.end < 10 * 60000) curRegen = c; else { curRegen = c; closeRegen(true, true); } } } catch {}
 
 // Jednorazové vyčistenie po starších verziách: vymyslené dáta z Ukážky (km 8504–8700) a falošné „regenerácie bez appky“
 // spred prvého pripojenia (skoky počítadla po 8 km).
@@ -842,6 +931,18 @@ function renderLive() {
   g += line(h => h[2] == null ? null : yD(h[2]), '#4da3ff') + line(h => yT(h[1]), '#f5a524');
   $('#chart').innerHTML = hist.length ? `<svg viewBox="0 0 ${W} ${H}">${g}</svg>` : '<p class="muted small">Graf sa začne kresliť po pripojení.</p>';
 }
+// Odhad ďalšej regenerácie z priemeru posledných 10 podľa riadiacej jednotky.
+function regenNext(v) {
+  if (v.regenOn === 1) {
+    if (!curRegen) return '';
+    const m = Math.floor((Date.now() - curRegen.start) / 60000), done = regens.filter(r => !r.offline && !r.cut && !r.intr && !r.partial).slice(0, 10).map(r => (r.end - r.start) / 60000).sort((a, b) => a - b);
+    return `Beží ${curRegen.partial ? 'aspoň ' : ''}${m} min` + (done.length >= 2 ? `, bežne trvá asi ${Math.round(done[done.length >> 1])} min.` : '.');
+  }
+  const last = regens.find(r => !r.offline), warn = last && last.intr && Date.now() - last.end < 14 * 86400000 ? 'Posledná regenerácia bola prerušená vypnutím motora. Motor ju skúsi znova – nechaj ju dobehnúť. ' : '';
+  if (v.lastRegen == null || !(v.avgRegen >= 50)) return warn;
+  const left = Math.round((v.avgRegen - v.lastRegen) / 10) * 10;
+  return warn + (left <= 0 ? 'Ďalšia môže prísť kedykoľvek – najazdené je viac než zvyčajný interval.' : left <= 50 ? `Ďalšia príde čoskoro, asi o ${left} km. Hodí sa dlhšia jazda.` : `Ďalšia asi o ${left} km (odhad podľa priemeru).`);
+}
 function renderRegens() {
   const fmtD = ms => { const m = Math.round(ms / 60000); return m < 1 ? '< 1 min' : m + ' min'; };
   const row = (r, live) => {
@@ -849,7 +950,7 @@ function renderRegens() {
     const d = new Date(r.start);
     const km = r.km1 != null && r.km0 != null ? '~' + Math.round(r.km1 - r.km0) : null;
     const soot = r.soot0 != null && r.soot1 != null ? `sadze ${r.soot0.toFixed(2)} → ${r.soot1.toFixed(2)} g/l · ` : '';
-    return `<div class="rg"><b>${live ? '🔥 práve beží · ' : ''}${d.toLocaleDateString('sk-SK')} ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })} · ${fmtD(r.end - r.start)}${r.cut ? ' (koniec nezachytený – možno prerušená)' : r.partial ? ' (zachytená len časť)' : ''}</b>`
+    return `<div class="rg"><b>${live ? '🔥 práve beží · ' : ''}${d.toLocaleDateString('sk-SK')} ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })} · ${fmtD(r.end - r.start)}${r.intr ? ' (prerušená vypnutím motora)' : r.cut ? ' (koniec nezachytený – možno prerušená)' : r.partial ? ' (zachytená len časť)' : ''}</b>`
       + `<small>max ${Math.round(r.tMax)} °C · max ΔP ${Math.round(r.dpMax)} mbar · ${soot}${km != null ? 'počas nej ' + km + ' km · ' : ''}${r.prevKm != null ? 'predchádzajúca pred ' + Math.round(r.prevKm) + ' km' : ''}</small></div>`;
   };
   const v = state.values;
@@ -903,8 +1004,8 @@ function renderStarts() {
 const BAK_TAG = 'fap-monitor-zaloha';
 async function backupSave() {
   if (elm.demo) return flash('V ukážke sa nezálohuje.');
-  const data = { long: longH, regens, trips, starts, regenAt: +localStorage.getItem('fapRegenAt') || null };
-  if (!longH.length && !regens.length && !trips.length && !starts.length) return flash('Zatiaľ nie je čo zálohovať.');
+  const data = { long: longH, regens, trips, starts, faults, regenAt: +localStorage.getItem('fapRegenAt') || null };
+  if (!longH.length && !regens.length && !trips.length && !starts.length && !faults.length) return flash('Zatiaľ nie je čo zálohovať.');
   if (await shareFile('fap-zaloha-' + stamp() + '.txt', JSON.stringify({ app: BAK_TAG, v: 1, created: Date.now(), data }), 'text/plain')) { localStorage.setItem('fapBakAt', Date.now()); renderBackup(); }
 }
 // Súbor zvonka: prevezmú sa len známe polia správneho typu.
@@ -914,12 +1015,13 @@ function backupClean(d) {
   const flags = (o, r, ks) => { for (const k of ks) if (o[k]) r[k] = true; return r; };
   return {
     long: list(d.long).filter(h => Array.isArray(h) && h.length === 7 && num(h[0]) && num(h[2]) != null && num(h[3]) != null).map(h => h.map(num)),
-    regens: list(d.regens).map(r => flags(r, pick(r, ['start', 'end', 'km0', 'km1', 'soot0', 'soot1', 'tMax', 'dpMax', 'prevKm', 'avgKm', 'atKm', 'found']), ['partial', 'cut', 'offline']))
+    regens: list(d.regens).map(r => flags(r, pick(r, ['start', 'end', 'km0', 'km1', 'soot0', 'soot1', 'tMax', 'dpMax', 'prevKm', 'avgKm', 'atKm', 'found']), ['partial', 'cut', 'offline', 'intr']))
       .filter(r => r.offline ? r.atKm != null && r.found : r.start && r.end && r.tMax != null && r.dpMax != null),
     trips: list(d.trips).map(t => { const r = pick(t, ['start', 'last', 'upd', 'km0', 'km1', 'dist', 'regen']); r.mx = pick(t.mx || {}, ['cool', 'oil', 'fap', 'speed', 'batt']); r.it = {};
       for (const h of HEALTH) { const i = t.it && t.it[h.id]; if (i) r.it[h.id] = { w: num(i.w) || 0, b: num(i.b) || 0, worst: i.worst === 'bad' ? 'bad' : 'warn', val: String(i.val || '').slice(0, 80), note: String(i.note || '').slice(0, 120) }; }
       return r; }).filter(t => t.start && t.last),
     starts: list(d.starts).map(x => Object.assign({ cool: null }, pick(x, ['t', 'rest', 'min', 'chg', 'cool']))).filter(x => x.t && x.rest != null && x.min != null && x.chg != null),
+    faults: list(d.faults).filter(f => num(f.t) && /^[0-9A-F]{4}$/.test(f.raw) && /^[PCBU][0-9A-F]{4}$/.test(f.code)).map(f => ({ t: f.t, raw: f.raw, code: f.code, old: !!f.old, snap: pick(f.snap || {}, Object.keys(SNAP)) })),
     regenAt: num(d.regenAt),
   };
 }
@@ -932,12 +1034,13 @@ async function backupLoad(file) {
   // zlúčenie: nič z telefónu sa nestratí, pridá sa len to, čo chýba
   const join = (a, b, key) => { const m = new Map(); for (const x of b.concat(a)) m.set(key(x), x); return [...m.values()].sort((x, y) => key(y) - key(x)); };
   const nl = join(longH, d.long, h => h[0]).reverse(), nr = join(regens, d.regens, r => r.start || r.found), nt = join(trips, d.trips, t => t.start), ns = join(starts, d.starts, x => x.t);
-  const old = [longH, regens, trips, starts], added = [nl, nr, nt, ns].map((x, i) => x.length - old[i].length);
-  const ok = store('fapLong', nl) && store('fapRegens', nr) && store('fapTrips', nt) && store('fapStarts', ns);
-  if (!ok) { [['fapLong', longH], ['fapRegens', regens], ['fapTrips', trips], ['fapStarts', starts]].forEach(([k, x]) => store(k, x)); return out('Obnova sa nezmestila do úložiska telefónu. Pôvodná história ostala.'); }
-  longH = nl; regens = nr; trips = nt; starts = ns;
+  const nfm = new Map(); for (const f of d.faults.concat(faults)) nfm.set(f.t + f.raw, f); const nf = [...nfm.values()].sort((a, b) => b.t - a.t);
+  const old = [longH, regens, trips, starts, faults], added = [nl, nr, nt, ns, nf].map((x, i) => x.length - old[i].length);
+  const ok = store('fapLong', nl) && store('fapRegens', nr) && store('fapTrips', nt) && store('fapStarts', ns) && store('fapFaults', nf);
+  if (!ok) { [['fapLong', longH], ['fapRegens', regens], ['fapTrips', trips], ['fapStarts', starts], ['fapFaults', faults]].forEach(([k, x]) => store(k, x)); return out('Obnova sa nezmestila do úložiska telefónu. Pôvodná história ostala.'); }
+  longH = nl; regens = nr; trips = nt; starts = ns; faults = nf;
   if (d.regenAt && !localStorage.getItem('fapRegenAt')) localStorage.setItem('fapRegenAt', d.regenAt);
-  out(`Obnovené ✓ Pridané: ${added[2]} jázd, ${added[1]} regenerácií, ${added[3]} štartov, ${added[0]} minút grafu.`);
+  out(`Obnovené ✓ Pridané: ${added[2]} jázd, ${added[1]} regenerácií, ${added[3]} štartov, ${added[4]} chýb, ${added[0]} minút grafu.`);
   render(); renderBackup();
 }
 function renderBackup() {
@@ -1119,6 +1222,7 @@ async function dtcClear() {
   const n = (state.dtcs || []).length;
   if (!confirm(`Vymazať ${n ? n + ' chýb' : 'chyby'} z pamäte motora?\n\nMotor vypnutý, kľúč zapnutý. Zmazané chyby sa už nedajú zobraziť.`)) return;
   await pausePoll();
+  if (!await serviceOk()) { out(NOT_V2, 'warn'); resumePoll(); return; }
   const live = await freshRpm();
   if (live !== 0) { out(live == null ? 'Neviem overiť, že motor stojí. Mazanie nespustím.' : 'Motor beží – vypni ho, nechaj zapnutý kľúč a skús znova.', 'warn'); resumePoll(); return; }
   addLog('i', 'Mazanie chýb (14FF00)');
@@ -1140,10 +1244,45 @@ async function dtcClear() {
 // true = zoznam je čerstvý; pri zlyhaní sa starý zoznam zahodí, aby sa nevydával za aktuálny
 async function dtcReadRaw() {
   const d = normalizeResponse(await cmd('17FF00', 3000)), good = d.ok && d.payload.startsWith('57') && d.payload.length >= 4;
-  if (good) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); }
+  if (good) { state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); noteFaults(); }
   else { delete state.values.dtc; state.dtcs = null; state.dtcErr = d.err || d.payload; }
   return good;
 }
+// Pravidelná kontrola počas jazdy. Výpadok čítania tu zoznam nemaže, len sa skúsi o 20 s znova.
+async function dtcWatch() {
+  const d = normalizeResponse(await cmd('17FF00'));
+  if (!(d.ok && d.payload.startsWith('57') && d.payload.length >= 4)) return;
+  state.values.dtc = parseInt(d.resp.substring(4, 6), 16); state.dtcs = decodeDtcs(d.resp); noteFaults();
+}
+// ---------- nová chyba: hlásenie a hodnoty motora v tej chvíli ----------
+const SNAP = { rpm: ['Otáčky', 'ot/min', 0], speed: ['Rýchlosť', 'km/h', 0], coolant: ['Kvapalina', '°C', 0], pedal: ['Plyn', '%', 0], fapTemp: ['FAP', '°C', 0], dp: ['ΔP', 'mbar', 0],
+  sootG: ['Sadze', 'g/l', 2], boost: ['Turbo', 'mbar', 0], boostReq: ['žiadané', 'mbar', 0], rail: ['Tlak paliva', 'bar', 0], railReq: ['žiadaný', 'bar', 0], air: ['Vzduch', 'mg', 0], egrPos: ['EGR', '%', 0], batt: ['Batéria', 'V', 1], kmFine: ['Km s FAP', 'km', 0] };
+function noteFaults() {
+  const now = Date.now(), list = state.dtcs || [];
+  if (list.length !== state.values.dtc) return; // neúplný zoznam – nerobiť z neho závery
+  const first = dtcKnown === null, had = new Set(dtcKnown || []), fresh = list.filter(d => !had.has(d.raw));
+  dtcKnown = list.map(d => d.raw);
+  if (!elm.demo) store('fapDtcKnown', dtcKnown);
+  if (!fresh.length) return;
+  const snap = {}; if (!first) for (const k of Object.keys(SNAP)) if (typeof state.values[k] === 'number') snap[k] = Math.round(state.values[k] * 100) / 100;
+  const loud = [];
+  for (const d of fresh) {
+    if (!first && !faults.some(f => f.raw === d.raw && now - f.t < 3600000)) loud.push(d); // blikajúca chyba hlási najviac raz za hodinu
+    else if (!first) continue;
+    faults.unshift({ t: now, raw: d.raw, code: d.code, old: first, snap });
+  }
+  faults = faults.slice(0, 200);
+  if (!elm.demo) store('fapFaults', faults);
+  if (loud.length) { addLog('i', 'Nová chyba: ' + loud.map(d => d.code).join(', ')); beep('dtc'); $('#alertBar').textContent = '⚠ Nová chyba motora: ' + loud.map(d => d.code + ' ' + d.text).join(' · ') + ' – ťukni pre podrobnosti'; $('#alertBar').hidden = false; }
+}
+function renderFaults() {
+  const box = $('#faultHist'); if (!box) return;
+  box.innerHTML = faults.length ? faults.slice(0, 30).map(f => {
+    const sn = Object.keys(SNAP).filter(k => f.snap[k] != null).map(k => `${SNAP[k][0]} ${f.snap[k].toFixed(SNAP[k][2]).replace('.', ',')} ${SNAP[k][1]}`).join(' · ');
+    return `<div class="dtc"><b>${f.code}</b><span>${(typeof DTC_TXT !== 'undefined' && DTC_TXT[f.raw]) || 'neznámy kód'}</span><small>${new Date(f.t).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}${f.old ? ' · bola tam už pri prvom čítaní' : ''}${sn ? '<br>' + sn : ''}</small></div>`;
+  }).join('') : '<p class="muted small">Zatiaľ žiadna. Nová chyba sa zapíše sama aj s hodnotami motora.</p>';
+}
+$('#alertBar').onclick = () => { $('#alertBar').hidden = true; showNight(false); showTab('tab-dtc'); };
 $('#btnDtcRead').onclick = dtcRead;
 $('#btnDtcClear').onclick = dtcClear;
 
@@ -1163,6 +1302,7 @@ async function actRun(t) {
   if (!confirm(`Spustiť test: ${t.label}?\n\nMotor musí byť vypnutý, kľúč zapnutý. ${t.hint || ''}`)) return;
   act.running = true; act.stop = false; actRender();
   await pausePoll();
+  if (!await serviceOk()) { out(NOT_V2, 'warn'); act.running = false; actRender(); resumePoll(); return; }
   const live = await freshRpm();
   if (live !== 0) { out(live == null ? 'Neviem overiť, že motor stojí. Test nespustím.' : 'Motor beží. Vypni motor, nechaj zapnutý kľúč a skús znova.', 'warn'); act.running = false; actRender(); resumePoll(); return; }
   addLog('i', 'Test akčného člena: ' + t.label);
@@ -1214,6 +1354,10 @@ $('#btnClimCsv').onclick = climCsv;
 $('#btnClimScan').onclick = climScan;
 showRecBak();
 $('#btnBak').onclick = backupSave;
+setSound(snd.on);
+$('#btnSound').onclick = () => { setSound(!snd.on); soundUnlock(); };
+$('#btnSoundTest').onclick = () => { if (!snd.on) setSound(true); soundUnlock(); if (!beep('start')) flash('Tento prehliadač zvuk nepodporuje.'); };
+document.addEventListener('click', soundUnlock, true);
 $('#btnBakLoad').onclick = () => $('#bakFile').click();
 $('#bakFile').onchange = e => { const f = e.target.files[0]; if (f) backupLoad(f); e.target.value = ''; };
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

@@ -118,3 +118,4 @@ nav button.gear { flex: 0 0 48px; font-size: 21px; line-height: 1; }
 .back { background: none; border: 0; color: var(--acc); padding: 4px 16px 8px; font-weight: 600; }
 
 .startworse { color: var(--warn); }
+.flash.alert { cursor: pointer; background: #4a1a1a; color: #ffd9d9; }

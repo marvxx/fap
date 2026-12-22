@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=40">
+<link rel="stylesheet" href="css/app.css?v=41">
 </head>
 <body>
 <header>
@@ -26,6 +26,7 @@
 </header>
 <div id="status" class="status">Nepripojené</div>
 <div id="flash" class="flash" hidden></div>
+<div id="alertBar" class="flash alert" hidden></div>
 <div id="updBar" class="flash upd" hidden></div>
 <div id="storeBar" class="warnbox" hidden>⚠ Úložisko telefónu je plné – história sa neukladá. Sprav zálohu v <b>⚙ → Záloha histórie</b> a daj mi vedieť.</div>
 <div id="night" hidden>
@@ -67,6 +68,7 @@
     <div class="card regenbox" id="regenBox">
       <h3>Regenerácia</h3>
       <p id="regenTxt" class="regen">čakám na dáta</p>
+      <p id="regenNext" class="small"></p>
       <p id="regenEgr" class="muted small"></p>
     </div>
 
@@ -178,6 +180,11 @@
       <p id="dtcOut" class="regen"></p>
       <p class="muted small">Mazanie: <b>motor vypnutý, kľúč zapnutý</b>. Vymaže zapísané chyby a zhasne kontrolku, ak už porucha netrvá. Ak porucha pretrváva, chyba sa po chvíli zapíše znova – vtedy treba nájsť príčinu. Pred mazaním si chyby odfoť alebo ulož Denník.</p>
     </div>
+    <div class="card">
+      <h3>História chýb</h3>
+      <div id="faultHist"></div>
+      <p class="muted small">Kontroluje sa asi každých 20 s. Hodnoty sú z chvíle, keď appka chybu zbadala, teda do 20 s od jej zápisu.</p>
+    </div>
   </section>
 
   <section id="tab-more" hidden>
@@ -187,6 +194,11 @@
       <button class="menuitem" data-go="tab-clim"><b>❄ Klimatizácia</b><small>sledovanie výparníka a tlaku chladiva – prečo sa klíma vypína</small></button>
       <button class="menuitem" id="btnPickAll"><b>🔌 Vybrať iný adaptér</b><small>zobrazí všetky Bluetooth zariadenia (keď tvoj adaptér nie je v zozname)</small></button>
       <button class="menuitem" data-go="tab-log"><b>📋 Denník</b><small>komunikácia s autom, ID riadiacej jednotky, uloženie záznamu</small></button>
+    </div>
+    <div class="card">
+      <h3>Upozornenia</h3>
+      <div class="btns"><button id="btnSound"></button><button id="btnSoundTest">▶ Vyskúšať zvuk</button></div>
+      <p class="muted small">Pípne pri začiatku, konci a prerušení regenerácie a pri novej chybe. Appka musí byť otvorená. Na iPhone po otvorení raz ťukni do appky, a ak nič nepočuješ, vypni tichý režim.</p>
     </div>
     <div class="card">
       <h3>Záloha histórie</h3>
@@ -255,9 +267,9 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=40"></script>
-<script src="js/ecu.js?v=40"></script>
-<script src="js/elm.js?v=40"></script>
-<script src="js/app.js?v=40"></script>
+<script src="js/dtc.js?v=41"></script>
+<script src="js/ecu.js?v=41"></script>
+<script src="js/elm.js?v=41"></script>
+<script src="js/app.js?v=41"></script>
 </body>
 </html>
