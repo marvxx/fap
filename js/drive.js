@@ -66,23 +66,38 @@ async function boxClick(e) {
 // ---------- obrazovka na jazdu ----------
 const cool = { f: null, d: null, t: 0 }; // vyhladená spotreba
 const nn = (x, d = 0) => x == null ? '–' : sk(x, d);
+// [krátky názov, jednotka, hodnota, farba, názov v zozname, skupina]
+const T0 = () => '', temp = (v, w, b) => v >= b ? 'bad' : v >= w ? 'warn' : '';
 const TILES = {
-  coolant: ['Motor', '°C', v => nn(v.coolant), v => v.coolant >= 108 ? 'bad' : v.coolant >= 102 ? 'warn' : ''],
-  fapTemp: ['Filter FAP', '°C', v => v.fapTemp == null ? '–' : v.fapTemp <= 100 ? '≤100' : nn(v.fapTemp), v => v.regenOn === 1 ? 'warn' : ''],
-  fuel: ['Spotreba', () => cool.d >= 5 ? 'l/100 km' : 'l/h', () => cool.f == null ? '–' : cool.d >= 5 ? sk(Math.min(99, cool.f * fuelK / cool.d * 100)) : sk(cool.f * fuelK), () => ''],
-  soot: ['Sadze', 'g/l', v => nn(v.sootG, 1), v => v.sootG >= 5 ? 'bad' : v.sootG >= 4 ? 'warn' : ''],
-  next: ['Regenerácia o', 'km', v => v.regenOn === 1 ? 'beží' : v.lastRegen == null || !(v.avgRegen >= 50) ? '–' : '~' + nn(Math.max(0, Math.round((v.avgRegen - v.lastRegen) / 10) * 10)), v => v.regenOn === 1 ? 'warn' : ''],
-  trip: ['Táto jazda', 'km', () => trip && trip.dist != null ? sk(trip.dist) : '–', () => ''],
-  tripFuel: ['Priemer jazdy', 'l/100 km', () => trip && l100(trip.fuel, trip.dist) != null ? sk(l100(trip.fuel, trip.dist)) : '–', () => ''],
-  speed: ['Rýchlosť', 'km/h', v => nn(v.speed), () => ''],
-  rpm: ['Otáčky', 'ot/min', v => nn(v.rpm), () => ''],
-  boost: ['Turbo', 'bar', v => v.boost == null ? '–' : sk(Math.max(0, v.boost - (v.atmo || 1000)) / 1000, 2), () => ''],
-  batt: ['Nabíjanie', 'V', v => nn(v.batt, 1), v => v.rpm > 500 && state.runMin > 0.5 && v.batt < 12.8 ? 'bad' : ''],
-  dp: ['Odpor filtra', 'mbar', v => nn(v.dp), v => v.dp >= 200 ? 'bad' : ''],
-  ac: ['Tlak klímy', 'bar', v => nn(v.ac, 1), () => ''],
+  coolant: ['Motor', '°C', v => nn(v.coolant), v => temp(v.coolant, 102, 108), 'Teplota motora', 'Motor'],
+  oilTemp: ['Olej', '°C', v => nn(v.oilTemp), v => temp(v.oilTemp, 120, 130), 'Teplota oleja (odhad)', 'Motor'],
+  rpm: ['Otáčky', 'ot/min', v => nn(v.rpm), T0, 'Otáčky', 'Motor'],
+  boost: ['Turbo', 'bar', v => v.boost == null ? '–' : sk(Math.max(0, v.boost - (v.atmo || 1000)) / 1000, 2), T0, 'Tlak turba', 'Motor'],
+  rail: ['Tlak paliva', 'bar', v => nn(v.rail), T0, 'Tlak paliva', 'Motor'],
+  fuelTemp: ['Palivo', '°C', v => nn(v.fuelTemp), T0, 'Teplota paliva', 'Motor'],
+  manTemp: ['Sanie', '°C', v => nn(v.manTemp), T0, 'Teplota vzduchu v saní', 'Motor'],
+  pedal: ['Plyn', '%', v => nn(v.pedal), T0, 'Plynový pedál', 'Motor'],
+  egr: ['EGR', '%', v => nn(v.egrPos), T0, 'Otvorenie EGR ventilu', 'Motor'],
+  fapTemp: ['Filter FAP', '°C', v => v.fapTemp == null ? '–' : v.fapTemp <= 100 ? '≤100' : nn(v.fapTemp), v => v.regenOn === 1 ? 'warn' : '', 'Teplota filtra', 'Filter FAP'],
+  soot: ['Sadze', 'g/l', v => nn(v.sootG, 1), v => temp(v.sootG, 4, 5), 'Sadze vo filtri', 'Filter FAP'],
+  next: ['Regenerácia o', 'km', v => v.regenOn === 1 ? 'beží' : v.lastRegen == null || !(v.avgRegen >= 50) ? '–' : '~' + nn(Math.max(0, Math.round((v.avgRegen - v.lastRegen) / 10) * 10)), v => v.regenOn === 1 ? 'warn' : '', 'Do ďalšej regenerácie', 'Filter FAP'],
+  last: ['Od regenerácie', 'km', v => nn(v.lastRegen), T0, 'Od poslednej regenerácie', 'Filter FAP'],
+  dp: ['Odpor filtra', 'mbar', v => nn(v.dp), v => v.dp >= 200 ? 'bad' : '', 'Odpor filtra', 'Filter FAP'],
+  fuel: ['Spotreba', () => cool.d >= 5 ? 'l/100 km' : 'l/h', () => cool.f == null ? '–' : cool.d >= 5 ? sk(Math.min(99, cool.f * fuelK / cool.d * 100)) : sk(cool.f * fuelK), T0, 'Spotreba teraz', 'Jazda'],
+  tripFuel: ['Priemer jazdy', 'l/100 km', () => trip && l100(trip.fuel, trip.dist) != null ? sk(l100(trip.fuel, trip.dist)) : '–', T0, 'Priemerná spotreba tejto jazdy', 'Jazda'],
+  trip: ['Táto jazda', 'km', () => trip && trip.dist != null ? sk(trip.dist) : '–', T0, 'Prejdené km', 'Jazda'],
+  time: ['Čas jazdy', 'min', () => trip ? nn(Math.floor((trip.last - trip.start) / 60000)) : '–', T0, 'Čas jazdy', 'Jazda'],
+  speed: ['Rýchlosť', 'km/h', v => nn(v.speed), T0, 'Rýchlosť', 'Jazda'],
+  gear: ['Prevod', '', v => v.gear == null ? '–' : v.gear > 0 ? String(v.gear) : 'N', T0, 'Zaradený prevod', 'Jazda'],
+  batt: ['Nabíjanie', 'V', v => nn(v.batt, 1), v => v.rpm > 500 && state.runMin > 0.5 && v.batt < 12.8 ? 'bad' : '', 'Napätie batérie / nabíjanie', 'Ostatné'],
+  ac: ['Tlak klímy', 'bar', v => nn(v.ac, 1), T0, 'Tlak klimatizácie', 'Ostatné'],
+  fan: ['Ventilátor', '%', v => nn(v.fan), T0, 'Ventilátor chladiča', 'Ostatné'],
 };
-let tiles = load('fapTiles', null); if (!Array.isArray(tiles) || tiles.length !== 4 || tiles.some(k => !Object.hasOwn(TILES, k))) tiles = ['coolant', 'fapTemp', 'fuel', 'soot'];
-const drv = { edit: false, full: false, bad: {} };
+// Pamätá sa vždy všetkých 8 políčok, zobrazí sa prvých tileN – pri zmene počtu sa výber nestratí.
+const TILE_DEF = ['coolant', 'fapTemp', 'fuel', 'soot', 'next', 'batt', 'trip', 'boost'];
+function tilesLoad(x) { const a = [...new Set((Array.isArray(x) ? x : []).filter(k => typeof k === 'string' && Object.hasOwn(TILES, k)))]; return [...new Set(a.concat(TILE_DEF, Object.keys(TILES)))].slice(0, 8); }
+let tiles = tilesLoad(load('fapTiles', null)), tileN = [4, 6, 8].includes(load('fapTileN', 4)) ? load('fapTileN', 4) : 4;
+const drv = { full: false, bad: {}, pick: null, shown: '' };
 function driveAlert(v) { // [úroveň, text]; poruchu hlási, až keď trvá aspoň 5 s, aby neblikala pri štarte
   const now = Date.now();
   for (const h of HEALTH) if (h.st === 'bad') drv.bad[h.id] = drv.bad[h.id] || now; else delete drv.bad[h.id];
@@ -103,17 +118,32 @@ function renderDrive() {
   const v = state.values; fuelSmooth(v, Date.now());
   if ($('#tab-drive').hidden) return;
   const [st, txt] = driveAlert(v);
-  $('#drive').className = (st || 'fine') + (drv.edit ? ' edit' : '') + (drv.full ? ' full' : ''); $('#dMsg').textContent = drv.edit ? 'Ťukni na políčko a vyber, čo má ukazovať' : txt;
-  $('#dTiles').innerHTML = tiles.map((k, i) => { const [l, u, f, c] = TILES[k]; return `<button data-i="${i}" class="${c(v)}"><small>${l}</small><b>${f(v)}</b><small>${typeof u === 'function' ? u() : u}</small></button>`; }).join('');
+  $('#drive').className = (st || 'fine') + (drv.full ? ' full' : ''); $('#dMsg').textContent = txt;
+  // tlačidlá sa vytvoria raz a ďalej sa menia len čísla – inak by prekreslenie počas ťuknutia ťuknutie zhltlo
+  const box = $('#dTiles'), cur = tiles.slice(0, tileN);
+  if (drv.shown !== cur.join()) { drv.shown = cur.join(); box.className = 'n' + tileN; box.innerHTML = cur.map((k, i) => `<button data-i="${i}"><small>${TILES[k][0]}</small><b></b><small></small></button>`).join(''); }
+  [...box.children].forEach((b, i) => { const t = TILES[cur[i]]; b.className = t[3](v); b.children[1].textContent = t[2](v); b.children[2].textContent = unit(t); });
+  if (drv.pick != null) document.querySelectorAll('#dPick [data-k]').forEach(b => { b.lastElementChild.textContent = pickVal(b.dataset.k); });
 }
-function driveTab(on) { drv.edit = drv.full = false; driveBtns(); if (on) renderDrive(); }
-function driveBtns() { $('#dEdit').textContent = drv.edit ? '✓ Hotovo' : '✎ Zmeniť'; $('#dFull').textContent = drv.full ? '✕ Späť k menu' : '⛶ Celá obrazovka'; }
-function driveTile(e) {
-  const b = e.target.closest('button[data-i]'); if (!b || !drv.edit) return; // mimo úprav ťuknutie nič nezmení
-  const i = +b.dataset.i, all = Object.keys(TILES); let k = all.indexOf(tiles[i]);
-  do k = (k + 1) % all.length; while (tiles.includes(all[k]));
-  tiles[i] = all[k]; store('fapTiles', tiles); renderDrive();
+const unit = t => typeof t[1] === 'function' ? t[1]() : t[1];
+const pickVal = k => { const t = TILES[k], x = t[2](state.values); return x === '–' ? x : (x + ' ' + unit(t)).trim(); };
+function driveTab(on) { drv.full = false; drivePick(null); driveBtns(); if (on) renderDrive(); }
+function driveBtns() { $('#dFull').textContent = drv.full ? '✕ Späť k menu' : '⛶ Celá obrazovka'; document.querySelectorAll('#dCount button').forEach(b => b.classList.toggle('on', +b.dataset.n === tileN)); }
+function drivePick(i) { // zoznam hodnôt pre políčko i, null = zavrieť
+  drv.pick = i; $('#dPick').hidden = i == null; if (i == null) return;
+  const groups = [...new Set(Object.values(TILES).map(t => t[5]))];
+  $('#dPickList').innerHTML = groups.map(g => `<h4>${g}</h4>` + Object.keys(TILES).filter(k => TILES[k][5] === g).map(k => { const at = tiles.slice(0, tileN).indexOf(k);
+    return `<button data-k="${k}" class="${at === i ? 'on' : ''}"><span>${at === i ? '✓ ' : ''}${TILES[k][4]}${at >= 0 && at !== i ? ' <small>už zobrazené, vymení sa</small>' : ''}</span><em></em></button>`; }).join('')).join('');
+  $('#dPickList').scrollTop = 0; renderDrive();
 }
+function driveChoose(e) {
+  if (e.target.id === 'dPick' || e.target.id === 'dPickX') return drivePick(null);
+  const b = e.target.closest('[data-k]'); if (!b || drv.pick == null) return;
+  const i = drv.pick, j = tiles.indexOf(b.dataset.k);
+  if (j >= 0) tiles[j] = tiles[i]; // hodnota už je inde – políčka sa vymenia
+  tiles[i] = b.dataset.k; store('fapTiles', tiles); drivePick(null); renderDrive();
+}
+function driveCount(e) { const b = e.target.closest('[data-n]'); if (!b) return; tileN = +b.dataset.n; store('fapTileN', tileN); driveBtns(); renderDrive(); }
 
 // ---------- súhrn po jazde ----------
 function tripSummary(t) {
@@ -151,10 +181,9 @@ function renderMonths() {
 }
 
 function driveInit() {
-  $('#bakBar').onclick = bakBarTap; $('#boxList').onclick = boxClick; $('#dTiles').onclick = driveTile;
+  $('#bakBar').onclick = bakBarTap; $('#boxList').onclick = boxClick; $('#dTiles').onclick = e => { const b = e.target.closest('[data-i]'); if (b) drivePick(+b.dataset.i); }; $('#dPick').onclick = driveChoose; $('#dCount').onclick = driveCount;
   $('#dMsg').onclick = () => { $('#alertBar').hidden = true; renderDrive(); }; // potvrdenie novej chyby; v histórii chýb ostáva
   $('#dFull').onclick = () => { drv.full = !drv.full; driveBtns(); renderDrive(); };
-  $('#dEdit').onclick = () => { drv.edit = !drv.edit; driveBtns(); renderDrive(); };
   $('#sumBar').onclick = () => { localStorage.removeItem('fapSum'); $('#sumBar').hidden = true; showTab('tab-health'); };
   setInterval(boxFlush, 10000); setInterval(() => { if (!state.running) renderDrive(); }, 2000); setInterval(tripClose, 15000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { bakNudge(); tripClose(); } else boxFlush(); });

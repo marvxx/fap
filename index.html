@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/app.css?v=46">
+<link rel="stylesheet" href="css/app.css?v=47">
 </head>
 <body>
 <header>
@@ -145,8 +145,10 @@
     <div id="drive">
       <div id="dMsg"></div>
       <div id="dTiles"></div>
-      <div class="d-foot"><button id="dEdit">✎ Zmeniť</button><button id="dFull">⛶ Celá obrazovka</button></div>
+      <div class="d-foot"><div id="dCount" aria-label="Počet políčok"><button data-n="4">4</button><button data-n="6">6</button><button data-n="8">8</button></div><button id="dFull">⛶ Celá obrazovka</button></div>
     </div>
+    <p class="muted small">Ťukni na políčko a vyber, čo má ukazovať. 4 / 6 / 8 je počet políčok.</p>
+    <div id="dPick" hidden><div class="sheet"><div class="sheethead"><b>Čo tu zobraziť?</b><button id="dPickX">✕ Zavrieť</button></div><div id="dPickList"></div></div></div>
   </section>
 
   <section id="tab-health" hidden>
@@ -316,11 +318,11 @@
   </section>
 </main>
 
-<script src="js/dtc.js?v=46"></script>
-<script src="js/ecu.js?v=46"></script>
-<script src="js/elm.js?v=46"></script>
-<script src="js/extras.js?v=46"></script>
-<script src="js/drive.js?v=46"></script>
-<script src="js/app.js?v=46"></script>
+<script src="js/dtc.js?v=47"></script>
+<script src="js/ecu.js?v=47"></script>
+<script src="js/elm.js?v=47"></script>
+<script src="js/extras.js?v=47"></script>
+<script src="js/drive.js?v=47"></script>
+<script src="js/app.js?v=47"></script>
 </body>
 </html>
