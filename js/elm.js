@@ -42,7 +42,9 @@ class Elm {
     }
     if (d !== this.device) { this.device = d; d.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect()); }
     try { localStorage.setItem('fapDevId', d.id); if (d.name) localStorage.setItem('fapDevName', d.name); } catch {}
-    const server = await Promise.race([d.gatt.connect(), new Promise((_, rej) => setTimeout(() => { try { d.gatt.disconnect(); } catch {} rej(new Error('adaptér sa neozval')); }, 12000))]);
+    let guard; // poistka sa po pripojení musí zrušiť, inak by o 12 s odpojila fungujúce spojenie
+    const giveUp = new Promise((_, rej) => { guard = setTimeout(() => { try { d.gatt.disconnect(); } catch {} rej(new Error('adaptér sa neozval')); }, 12000); });
+    let server; try { server = await Promise.race([d.gatt.connect(), giveUp]); } finally { clearTimeout(guard); }
     this.late = false;
     let notify = null, write = null;
     for (const uuid of BLE_SERVICES) {
